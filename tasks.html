@@ -158,7 +158,8 @@
     }
 
     async function deleteTask(id) {
-        await authFetch(`${API}/api/tasks/${id}`, { method: 'DELETE', headers: authHeaders() });
+        if (!(await uiConfirm('Delete this task? This cannot be undone.'))) return;
+        if (!(await saveRequest(`${API}/api/tasks/${id}`, 'DELETE', undefined, "Couldn't delete the task"))) return;
         showToast('Task deleted', 'info');
         if (currentTab === 'todo') loadTodoTab(); else loadAssignedTab();
     }

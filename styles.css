@@ -1096,6 +1096,13 @@ td > .ghost-input:only-child { font-size: var(--fs-13); }
 }
 .compare-tray > div { display: flex; gap: 8px; flex: 1; overflow-x: auto; min-width: 0; }
 
+/* VISUALIZER on catalog pages: no costs, no catalog editing */
+.visualizer-mode .product-tile-price,
+.visualizer-mode .price-cell,
+.visualizer-mode .pd-price-block,
+.catalog-page.visualizer-mode #add-menu-btn,
+.catalog-page.visualizer-mode .dots-btn { display: none !important; }
+
 /* ===== Thumbnails ===== */
 .list-thumb { width: 40px; height: 40px; border-radius: var(--radius-sm); object-fit: cover; }
 .list-thumb-placeholder {
