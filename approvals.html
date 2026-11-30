@@ -11,6 +11,7 @@
     <script src="ui.js?v=3"></script>
     <script src="api.js?v=3"></script>
     <script src="cart.js?v=3"></script>
+    <script src="approvals-data.js?v=3"></script>
 </head>
 <body>
 
@@ -19,173 +20,138 @@
             <div class="page-header">
                 <div>
                     <h1>Approvals</h1>
-                    <p class="page-subtitle">BOQ changes waiting on your sign-off, across every project</p>
+                    <p class="page-subtitle" id="approvals-subtitle">BOQ changes waiting on your sign-off, grouped by project</p>
                 </div>
             </div>
             <div id="approvals-container"><div class="skeleton card" role="status" aria-label="Loading"><div class="skel-row"><span class="skel" style="width:62%"></span><span class="skel skel-sm" style="width:28%"></span></div><div class="skel-row"><span class="skel" style="width:48%"></span><span class="skel skel-sm" style="width:22%"></span></div><div class="skel-row"><span class="skel" style="width:56%"></span><span class="skel skel-sm" style="width:30%"></span></div></div></div>
-            <div id="approvals-empty" class="empty-state card" style="display:none"><strong>You're all caught up</strong>No BOQ changes are waiting for approval.</div>
+            <div id="approvals-empty" class="empty-state card" style="display:none"></div>
         </div>
     </div>
 
     <script src="topbar.js?v=3"></script>
     <script>
-        // Admin-only, same as the old BOQ-page Approvals tab this replaced.
-        if (!isAdmin()) {
+        // ADMIN decides; FINANCE sees what they sent and what happened to it.
+        // VISUALIZER never sees costs, so this page isn't for them.
+        if (isVisualizer()) {
             window.location.replace('dashboard.html');
         }
 
-        function formatNum(n) {
-            return (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const _canDecide = isAdmin();
+        const _me = sessionStorage.getItem('construct-user') || '';
+        let _groupsByIndex = [];
+
+        if (!_canDecide) {
+            document.getElementById('approvals-subtitle').textContent = "Changes you've sent for approval, and what was decided, grouped by project";
         }
 
-        function fieldChangeParts(item) {
-            let current = [], requested = [];
-            if (item.pendingUnitPrice !== null && item.pendingUnitPrice !== undefined) {
-                current.push('Supply ₹' + formatNum(item.unitPrice));
-                requested.push('Supply ₹' + formatNum(item.pendingUnitPrice));
-            }
-            if (item.pendingQuantity !== null && item.pendingQuantity !== undefined) {
-                current.push('Qty ' + (item.quantity || 1));
-                requested.push('Qty ' + item.pendingQuantity);
-            }
-            if (item.pendingInstallRate !== null && item.pendingInstallRate !== undefined) {
-                current.push('Install ₹' + formatNum(item.installRate));
-                requested.push('Install ₹' + formatNum(item.pendingInstallRate));
-            }
-            return { current, requested };
+        function pendingCard(group, idx) {
+            let rows = group.items.map(item => {
+                let { current, requested } = approvalFieldChanges(item);
+                return `
+                    <tr>
+                        <td class="fw-500">${escapeHtml(item.name)}</td>
+                        <td>${escapeHtml(current.join(', ')) || '—'}</td>
+                        <td class="fw-600" style="color:var(--warning)">${escapeHtml(requested.join(', ')) || '—'}</td>
+                    </tr>`;
+            }).join('');
+            let when = approvalWhen(group.requestedAt);
+            let actions = _canDecide
+                ? `<div class="row" style="flex-shrink:0">
+                       <button type="button" onclick="decide(${idx}, 'approve', this)" class="btn" style="background:var(--success);border-color:var(--success);color:#fff">Approve all</button>
+                       <button type="button" onclick="decide(${idx}, 'reject', this)" class="btn btn-danger-outline">Reject all</button>
+                   </div>`
+                : approvalStatusBadge('pending');
+            return `
+                <div class="card approval-card">
+                    <div class="approval-head">
+                        <div style="min-width:0">
+                            <div class="fw-600 text-14">${escapeHtml(group.category || '—')}</div>
+                            <div class="text-12 text-muted" style="margin-top:2px">${_canDecide ? 'Requested by ' + escapeHtml(group.requestedBy || '—') + ' · ' : 'Sent '}${when || ''} · ${group.items.length} item${group.items.length > 1 ? 's' : ''}</div>
+                        </div>
+                        ${actions}
+                    </div>
+                    <div class="table-wrap" style="border:none;border-radius:0">
+                        <table class="list-table" style="border:none;border-radius:0">
+                            <thead><tr><th>Item</th><th>Current</th><th>Requested</th></tr></thead>
+                            <tbody>${rows}</tbody>
+                        </table>
+                    </div>
+                </div>`;
         }
 
-        // Indexed lookup for the buttons below - avoids ever having to embed a
-        // category/item name (which can contain quotes) inside an HTML attribute.
-        let _approvalGroups = [];
-
-        function describeGroupChanges(group) {
-            return group.items.map(function(item) {
-                let { current, requested } = fieldChangeParts(item);
-                let parts = current.map((c, i) => `${c}→${requested[i]}`);
-                return `${item.name}${parts.length ? ' (' + parts.join(', ') + ')' : ''}`;
-            }).join('; ');
+        function decisionRow(d) {
+            return `
+                <div class="decision-row">
+                    ${approvalStatusBadge(d.status)}
+                    <div class="grow">
+                        <div class="text-13"><span class="fw-600">${escapeHtml(d.category || 'BOQ')}</span> · ${escapeHtml(d.changes)}</div>
+                        <div class="text-12 text-muted" style="margin-top:2px">${d.status === 'approved' ? 'Approved' : 'Rejected'} by ${escapeHtml(d.decidedBy || '—')} · ${approvalWhen(d.when)}</div>
+                    </div>
+                </div>`;
         }
 
-        // Groups pending items into one card per "Send for Approval" batch, across
-        // every project this admin can see. Older items with no batchId fall back to
-        // one group per project+category+requestedBy so nothing gets lost.
         async function loadApprovals() {
             let container = document.getElementById('approvals-container');
+            let empty = document.getElementById('approvals-empty');
             container.innerHTML = skeleton(3);
+            empty.style.display = 'none';
 
-            let projectsRes = await authFetch(`${API}/api/projects`);
-            let projects = projectsRes.ok ? await projectsRes.json() : [];
+            let byProject = await loadApprovalsByProject(_canDecide
+                ? {}
+                : { requestedBy: _me, includeDecisions: true });
 
-            let pendingLists = await Promise.all(
-                projects.map(p => authFetch(`${API}/api/boq/${p.id}/pending`)
-                    .then(r => r.ok ? r.json() : [])
-                    .then(items => items.map(i => ({ ...i, _projectId: p.id, _projectName: p.name }))))
-            );
-            let pending = pendingLists.flat();
-
+            if (byProject === null) {
+                container.innerHTML = '<div class="empty-state card"><strong>Couldn\'t load approvals</strong>Check your connection and reload the page.</div>';
+                return;
+            }
             container.innerHTML = '';
-            document.getElementById('approvals-empty').style.display = pending.length === 0 ? 'flex' : 'none';
-            if (pending.length === 0) return;
+            _groupsByIndex = [];
 
-            let groups = {};
-            let groupOrder = [];
-            pending.forEach(function(item) {
-                let key = item.batchId || ('legacy:' + item._projectId + ':' + item.category + ':' + item.requestedBy);
-                if (!groups[key]) {
-                    groups[key] = { batchId: item.batchId || null, category: item.category, requestedBy: item.requestedBy, requestedAt: item.requestedAt, projectName: item._projectName, items: [] };
-                    groupOrder.push(key);
+            if (!byProject.length) {
+                empty.innerHTML = _canDecide
+                    ? "<strong>You're all caught up</strong>No BOQ changes are waiting for approval."
+                    : "<strong>Nothing sent for approval yet</strong>When you change rates or quantities in a BOQ and send them for approval, they'll show up here with what was decided.";
+                empty.style.display = 'flex';
+                return;
+            }
+
+            container.innerHTML = byProject.map(({ project, groups, decisions }) => {
+                let cards = groups.map(g => { _groupsByIndex.push(g); return pendingCard(g, _groupsByIndex.length - 1); }).join('');
+                let counts = [];
+                if (groups.length) counts.push(`${groups.length} waiting`);
+                if (decisions.length) {
+                    let approved = decisions.filter(d => d.status === 'approved').length;
+                    if (approved) counts.push(`${approved} approved`);
+                    if (decisions.length - approved) counts.push(`${decisions.length - approved} rejected`);
                 }
-                groups[key].items.push(item);
-            });
-
-            _approvalGroups = groupOrder.map(key => groups[key]);
-
-            _approvalGroups.forEach(function(group, idx) {
-                let card = document.createElement('div');
-                card.className = 'card'; card.style.cssText = 'margin-bottom:16px;overflow-x:auto';
-
-                let when = group.requestedAt ? new Date(group.requestedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-
-                let rowsHtml = group.items.map(function(item) {
-                    let { current, requested } = fieldChangeParts(item);
-                    return `
-                        <tr>
-                            <td style="font-weight:500;color:var(--text-primary)">${escapeHtml(item.name)}</td>
-                            <td>${current.join(', ') || '—'}</td>
-                            <td style="color:var(--warning);font-weight:600">${requested.join(', ') || '—'}</td>
-                        </tr>
-                    `;
-                }).join('');
-
-                let approveAction = `approveGroup(${idx}, this)`;
-                let rejectAction = `rejectGroup(${idx}, this)`;
-
-                card.innerHTML = `
-                    <div class="approval-head">
-                        <div>
-                            <div style="font-weight:600;color:var(--text-primary);font-size:14px">${escapeHtml(group.category || '—')} <span style="font-weight:500;color:var(--text-muted)">· ${escapeHtml(group.projectName || '')}</span></div>
-                            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">Requested by ${escapeHtml(group.requestedBy || '—')}${when ? ' · ' + when : ''} · ${group.items.length} item${group.items.length > 1 ? 's' : ''}</div>
+                return `
+                    <section class="approval-project">
+                        <div class="approval-project-head">
+                            <h2>${escapeHtml(project.name || 'Untitled project')}</h2>
+                            <span class="text-13 text-muted">${counts.join(' · ')}</span>
                         </div>
-                        <div style="display:flex;gap:8px;flex-shrink:0">
-                            <button onclick="${approveAction}" class="btn" style="background:var(--success);border-color:var(--success);color:#fff">Approve All</button>
-                            <button onclick="${rejectAction}" class="btn btn-danger-outline">Reject All</button>
-                        </div>
-                    </div>
-                    <table class="list-table" style="border:none;border-radius:0">
-                        <thead><tr><th>Item</th><th>Current</th><th>Requested</th></tr></thead>
-                        <tbody>${rowsHtml}</tbody>
-                    </table>
-                `;
-                container.appendChild(card);
-            });
+                        ${cards}
+                        ${decisions.length ? `
+                            <div class="card decision-list">
+                                <div class="label-caps" style="padding:12px 16px 4px">Decided</div>
+                                ${decisions.map(decisionRow).join('')}
+                            </div>` : ''}
+                    </section>`;
+            }).join('');
         }
 
-        async function approveGroup(idx, btn) {
-            let group = _approvalGroups[idx];
+        async function decide(idx, verb, btn) {
+            let group = _groupsByIndex[idx];
             if (!group) return;
             let buttons = btn ? btn.parentElement.querySelectorAll('button') : [];
             buttons.forEach(b => b.disabled = true);
-            let results;
-            if (group.batchId) {
-                results = [await saveRequest(`${API}/api/boq/batch/${encodeURIComponent(group.batchId)}/approve`, 'POST', undefined, false)];
-            } else {
-                results = await Promise.all(group.items.map(i => saveRequest(`${API}/api/boq/${i.id}/approve`, 'POST', undefined, false)));
-            }
-            if (results.some(r => !r)) {
-                buttons.forEach(b => b.disabled = false);
-                showToast("Couldn't approve every change in this group. Reload and try again.", 'error', 6000);
-                await loadApprovals();
-                return;
-            }
-            logActivity('Change Approved', `${group.category}: ${describeGroupChanges(group)}`, group.items[0]._projectId);
-            showToast('Approved', 'success');
+            let ok = await decideApprovalGroup(group, verb);
+            if (!ok) { buttons.forEach(b => b.disabled = false); return; }
+            showToast(verb === 'approve' ? 'Approved' : 'Rejected', verb === 'approve' ? 'success' : 'info');
             await loadApprovals();
         }
 
-        async function rejectGroup(idx, btn) {
-            let group = _approvalGroups[idx];
-            if (!group) return;
-            let buttons = btn ? btn.parentElement.querySelectorAll('button') : [];
-            buttons.forEach(b => b.disabled = true);
-            let results;
-            if (group.batchId) {
-                results = [await saveRequest(`${API}/api/boq/batch/${encodeURIComponent(group.batchId)}/reject`, 'POST', undefined, false)];
-            } else {
-                results = await Promise.all(group.items.map(i => saveRequest(`${API}/api/boq/${i.id}/reject`, 'POST', undefined, false)));
-            }
-            if (results.some(r => !r)) {
-                buttons.forEach(b => b.disabled = false);
-                showToast("Couldn't reject every change in this group. Reload and try again.", 'error', 6000);
-                await loadApprovals();
-                return;
-            }
-            logActivity('Change Rejected', `${group.category}: ${describeGroupChanges(group)}`, group.items[0]._projectId);
-            showToast('Rejected', 'info');
-            await loadApprovals();
-        }
-
-        loadApprovals();
+        if (!isVisualizer()) loadApprovals();
         updateCartCount();
     </script>
 </body>

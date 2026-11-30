@@ -32,6 +32,7 @@ function canEditBOQDirectly() {
         projects: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l2-3h5l2 3h9v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7z"/></svg>',
         catalog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>',
         boq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l1 3H8l1-3z"/><path d="M6 5h12v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5z"/><path d="M9 11h6M9 15h6"/></svg>',
+        approvals: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12l2 2 4-4"/><path d="M12 3l7 3v6c0 4.5-3 8-7 9-4-1-7-4.5-7-9V6z"/></svg>',
         tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12l3 3 5-6"/></svg>',
         users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
         collapse: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
@@ -47,6 +48,10 @@ function canEditBOQDirectly() {
         { href: 'boq-detail.html', label: 'BOQ', icon: icons.boq, badge: true },
         { href: 'tasks.html', label: 'Tasks', icon: icons.tasks }
     ];
+    // Approvals: admins decide, FINANCE follows what they sent. Not for VISUALIZER (prices).
+    if (isAdmin() || isFinance()) {
+        navItems.splice(4, 0, { href: 'approvals.html', label: 'Approvals', icon: icons.approvals });
+    }
     // Account management is sensitive - only admins get the nav link (the page
     // itself also bounces non-admins who navigate there directly).
     if (isAdmin()) {

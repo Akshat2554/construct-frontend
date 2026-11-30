@@ -942,7 +942,8 @@ async function getGroups() {
                 decision === 'approve' ? "Couldn't approve this change" : "Couldn't reject this change");
             if (!ok) { if (btn) btn.disabled = false; return; }
             invalidateCartCache();
-            logActivity(decision === 'approve' ? 'Change Approved' : 'Change Rejected', `${item.name}${description ? ': ' + description : ''}`);
+            logActivity(decision === 'approve' ? 'Change Approved' : 'Change Rejected',
+                `${item.category || 'Other'}: ${item.name}${description ? ' (' + description + ')' : ''}${item.requestedBy ? ' · requested by ' + item.requestedBy : ''}`);
             showToast(decision === 'approve' ? 'Change approved' : 'Change rejected', 'success');
             await reloadBoq();
             await loadSummary();
