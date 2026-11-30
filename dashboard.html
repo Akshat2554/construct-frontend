@@ -148,7 +148,7 @@
         let alert = accent && accent !== 'var(--text-primary)';
         let go = href ? '<svg class="stat-go" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' : '';
         let inner = `
-                <span class="stat-label">${label}${go}</span>
+                <span class="stat-label">${escapeHtml(label)}${go}</span>
                 <span class="stat-value${alert ? ' is-alert' : ''}">${value}</span>`;
         return href
             ? `<a class="stat-card is-link" href="${href}">${inner}</a>`
@@ -196,7 +196,7 @@
 
         let cards = statCard('Active projects', activeProjects.length, null, 'index.html');
         if (!isVisualizer()) {
-            cards += statCard('Pending approvals', pendingApprovals, pendingApprovals > 0 ? 'var(--destructive)' : 'var(--text-primary)', 'approvals.html');
+            cards += statCard('Pending approvals', pendingApprovals, pendingApprovals > 0 ? 'var(--destructive)' : 'var(--text-primary)', isAdmin() ? 'approvals.html' : null); // only admins can open Approvals
         }
         cards += statCard('Pending tasks', pendingTasksCount, pendingTasksCount > 0 ? 'var(--warning)' : 'var(--text-primary)', 'tasks.html');
         if (isAdmin() && teamCount !== null) {
@@ -223,10 +223,10 @@
             return;
         }
         container.innerHTML = projects.map(project => `
-            <div onclick="selectProject(${project.id}, '${(project.name || '').replace(/'/g, "\\'")}')"
+            <div onclick="selectProject(${project.id}, ${escapeHtml(JSON.stringify(project.name || ''))})"
                 style="display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--border);cursor:pointer">
                 <div>
-                    <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${project.name || 'Untitled'}</div>
+                    <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${escapeHtml(project.name || 'Untitled')}</div>
                     <div style="font-size:12px;color:var(--text-muted);margin-top:2px">
                         ${project.clientName ? project.clientName + ' · ' : ''}${project.location || 'No location set'}
                     </div>
@@ -240,8 +240,7 @@
     }
 
     function selectProject(id, name) {
-        localStorage.setItem('selectedProjectId', id);
-        localStorage.setItem('selectedProjectName', name);
+        setSelectedProject(id, name);
         window.location.href = 'project-detail.html';
     }
 
@@ -261,7 +260,7 @@
         container.innerHTML = logs.map(log => `
             <div style="padding:10px 0;border-bottom:1px solid var(--border)">
                 <div style="font-size:13px;color:var(--text-primary)">
-                    <strong>${log.username || 'Someone'}</strong> ${log.action || 'made a change'}
+                    <strong>${escapeHtml(log.username || 'Someone')}</strong> ${escapeHtml(log.action || 'made a change')}
                     ${log.details ? ` — ${log.details}` : ''}
                 </div>
                 <div style="font-size:12px;color:var(--text-muted);margin-top:3px">
@@ -326,8 +325,8 @@
             return `
                 <div style="padding:12px 0;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px">
                     <div style="min-width:0">
-                        <div style="font-size:13px;font-weight:600;color:var(--text-primary)">${group.category || '—'} <span style="font-weight:500;color:var(--text-muted)">· ${group.projectName || ''}</span></div>
-                        <div style="font-size:12px;color:var(--text-muted);margin-top:2px">Requested by ${group.requestedBy || '—'}${when ? ' · ' + when : ''} · ${group.items.length} item${group.items.length > 1 ? 's' : ''}</div>
+                        <div style="font-size:13px;font-weight:600;color:var(--text-primary)">${escapeHtml(group.category || '—')} <span style="font-weight:500;color:var(--text-muted)">· ${escapeHtml(group.projectName || '')}</span></div>
+                        <div style="font-size:12px;color:var(--text-muted);margin-top:2px">Requested by ${escapeHtml(group.requestedBy || '—')}${when ? ' · ' + when : ''} · ${group.items.length} item${group.items.length > 1 ? 's' : ''}</div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0">
                         <button onclick="approveGroupPreview(${idx})" style="padding:5px 12px;border:none;border-radius:6px;background:var(--success);color:white;font-size:12px;font-weight:600;cursor:pointer">Approve</button>
@@ -373,7 +372,7 @@
         }
         container.innerHTML = open.map(task => `
             <div style="padding:10px 0;border-bottom:1px solid var(--border)">
-                <div style="font-size:13px;font-weight:500;color:var(--text-primary)">${task.title}</div>
+                <div style="font-size:13px;font-weight:500;color:var(--text-primary)">${escapeHtml(task.title)}</div>
                 <div style="font-size:12px;color:var(--text-muted);margin-top:3px">
                     ${task.assignedBy && task.assignedBy !== currentUsername ? 'Assigned by ' + task.assignedBy : 'Personal task'}
                     ${task.dueDate ? ' · Due ' + task.dueDate : ''}

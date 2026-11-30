@@ -111,21 +111,21 @@
                     let { current, requested } = fieldChangeParts(item);
                     return `
                         <tr>
-                            <td style="font-weight:500;color:var(--text-primary)">${item.name}</td>
+                            <td style="font-weight:500;color:var(--text-primary)">${escapeHtml(item.name)}</td>
                             <td>${current.join(', ') || '—'}</td>
                             <td style="color:var(--warning);font-weight:600">${requested.join(', ') || '—'}</td>
                         </tr>
                     `;
                 }).join('');
 
-                let approveAction = `approveGroup(${idx})`;
-                let rejectAction = `rejectGroup(${idx})`;
+                let approveAction = `approveGroup(${idx}, this)`;
+                let rejectAction = `rejectGroup(${idx}, this)`;
 
                 card.innerHTML = `
                     <div class="approval-head">
                         <div>
-                            <div style="font-weight:600;color:var(--text-primary);font-size:14px">${group.category || '—'} <span style="font-weight:500;color:var(--text-muted)">· ${group.projectName || ''}</span></div>
-                            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">Requested by ${group.requestedBy || '—'}${when ? ' · ' + when : ''} · ${group.items.length} item${group.items.length > 1 ? 's' : ''}</div>
+                            <div style="font-weight:600;color:var(--text-primary);font-size:14px">${escapeHtml(group.category || '—')} <span style="font-weight:500;color:var(--text-muted)">· ${escapeHtml(group.projectName || '')}</span></div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">Requested by ${escapeHtml(group.requestedBy || '—')}${when ? ' · ' + when : ''} · ${group.items.length} item${group.items.length > 1 ? 's' : ''}</div>
                         </div>
                         <div style="display:flex;gap:8px;flex-shrink:0">
                             <button onclick="${approveAction}" class="btn" style="background:var(--success);border-color:var(--success);color:#fff">Approve All</button>
@@ -141,26 +141,44 @@
             });
         }
 
-        async function approveGroup(idx) {
+        async function approveGroup(idx, btn) {
             let group = _approvalGroups[idx];
             if (!group) return;
+            let buttons = btn ? btn.parentElement.querySelectorAll('button') : [];
+            buttons.forEach(b => b.disabled = true);
+            let results;
             if (group.batchId) {
-                await authFetch(`${API}/api/boq/batch/${group.batchId}/approve`, { method: 'POST', headers: authHeaders() });
+                results = [await saveRequest(`${API}/api/boq/batch/${encodeURIComponent(group.batchId)}/approve`, 'POST', undefined, false)];
             } else {
-                await Promise.all(group.items.map(i => authFetch(`${API}/api/boq/${i.id}/approve`, { method: 'POST', headers: authHeaders() })));
+                results = await Promise.all(group.items.map(i => saveRequest(`${API}/api/boq/${i.id}/approve`, 'POST', undefined, false)));
+            }
+            if (results.some(r => !r)) {
+                buttons.forEach(b => b.disabled = false);
+                showToast("Couldn't approve every change in this group. Reload and try again.", 'error', 6000);
+                await loadApprovals();
+                return;
             }
             logActivity('Change Approved', `${group.category}: ${describeGroupChanges(group)}`, group.items[0]._projectId);
             showToast('Approved', 'success');
             await loadApprovals();
         }
 
-        async function rejectGroup(idx) {
+        async function rejectGroup(idx, btn) {
             let group = _approvalGroups[idx];
             if (!group) return;
+            let buttons = btn ? btn.parentElement.querySelectorAll('button') : [];
+            buttons.forEach(b => b.disabled = true);
+            let results;
             if (group.batchId) {
-                await authFetch(`${API}/api/boq/batch/${group.batchId}/reject`, { method: 'POST', headers: authHeaders() });
+                results = [await saveRequest(`${API}/api/boq/batch/${encodeURIComponent(group.batchId)}/reject`, 'POST', undefined, false)];
             } else {
-                await Promise.all(group.items.map(i => authFetch(`${API}/api/boq/${i.id}/reject`, { method: 'POST', headers: authHeaders() })));
+                results = await Promise.all(group.items.map(i => saveRequest(`${API}/api/boq/${i.id}/reject`, 'POST', undefined, false)));
+            }
+            if (results.some(r => !r)) {
+                buttons.forEach(b => b.disabled = false);
+                showToast("Couldn't reject every change in this group. Reload and try again.", 'error', 6000);
+                await loadApprovals();
+                return;
             }
             logActivity('Change Rejected', `${group.category}: ${describeGroupChanges(group)}`, group.items[0]._projectId);
             showToast('Rejected', 'info');

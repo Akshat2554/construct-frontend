@@ -159,16 +159,16 @@
         card.innerHTML = `
             <div class="product-tile-image">
                 ${product.imageURL
-                    ? `<img src="${product.imageURL}" alt="${product.name}">`
+                    ? `<img src="${escapeHtml(product.imageURL)}" alt="${escapeHtml(product.name)}">`
                     : `<div class="product-tile-placeholder"><svg class="ic" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></div>`}
             </div>
             <div class="product-tile-body">
-                <div class="product-tile-name">${product.name}</div>
-                <div class="product-tile-row"><span>Brand</span><span>${product.brandName || '—'}</span></div>
-                <div class="product-tile-row"><span>Code</span><span>${product.productNumber || '—'}</span></div>
-                <div class="product-tile-row"><span>Dimensions</span><span>${product.dimensions || '—'}</span></div>
-                <div class="product-tile-row"><span>Unit</span><span>${product.unit || '—'}</span></div>
-                <div class="product-tile-row"><span>Availability</span><span>${product.availability || '—'}</span></div>
+                <div class="product-tile-name">${escapeHtml(product.name)}</div>
+                <div class="product-tile-row"><span>Brand</span><span>${escapeHtml(product.brandName || '—')}</span></div>
+                <div class="product-tile-row"><span>Code</span><span>${escapeHtml(product.productNumber || '—')}</span></div>
+                <div class="product-tile-row"><span>Dimensions</span><span>${escapeHtml(product.dimensions || '—')}</span></div>
+                <div class="product-tile-row"><span>Unit</span><span>${escapeHtml(product.unit || '—')}</span></div>
+                <div class="product-tile-row"><span>Availability</span><span>${escapeHtml(product.availability || '—')}</span></div>
                 <div class="product-tile-footer">
                     <div class="product-tile-price">${formatINR(product.price)}</div>
                     ${!product.name || !product.unit || !product.price 
@@ -225,7 +225,7 @@ function buildCartControl(productId, qty) {
                 <div style="display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;overflow:hidden">
                     <button class="hover-bg" onclick="handleDecrease(${productId})"
                         style="width:22px;height:22px;border:none;background:transparent;color:var(--text-secondary);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">−</button>
-                    <input type="number" value="${qty}" min="1"
+                    <input type="number" step="any" value="${qty}" min="1"
                         style="width:32px;height:22px;border:none;text-align:center;font-family:inherit;font-size:12px;font-weight:600;color:var(--text-primary);background:transparent;outline:none;-moz-appearance:textfield;appearance:textfield"
                         onchange="handleQtyInput(${productId}, this.value)"
                         onclick="event.stopPropagation()">
@@ -334,15 +334,15 @@ async function renderProductsList(grid, products) {
         row.innerHTML = `
             <td>
                 ${product.imageURL
-                    ? `<img src="${product.imageURL}" alt="${product.name}" class="list-thumb">`
+                    ? `<img src="${escapeHtml(product.imageURL)}" alt="${escapeHtml(product.name)}" class="list-thumb">`
                     : `<div class="list-thumb-placeholder"><svg class="ic" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></div>`}
             </td>
-            <td style="font-weight:500">${product.name}</td>
-            <td>${product.brandName || '—'}</td>
-            <td>${product.productNumber || '—'}</td>
-            <td>${product.dimensions || '—'}</td>
-            <td>${product.unit || '—'}</td>
-            <td>${product.availability || '—'}</td>
+            <td style="font-weight:500">${escapeHtml(product.name)}</td>
+            <td>${escapeHtml(product.brandName || '—')}</td>
+            <td>${escapeHtml(product.productNumber || '—')}</td>
+            <td>${escapeHtml(product.dimensions || '—')}</td>
+            <td>${escapeHtml(product.unit || '—')}</td>
+            <td>${escapeHtml(product.availability || '—')}</td>
             <td class="num fw-600 text-accent">${formatINR(product.price)}</td>
             <td><button aria-label="Edit product" title="Edit product" class="dots-btn" onclick="event.stopPropagation(); editProduct(${product.id})"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></td>
             <td><div data-product-id="${product.id}">${buildCartControl(product.id, qty)}</div></td>
@@ -426,7 +426,7 @@ function updateCompareTray() {
         let chip = document.createElement('div');
         chip.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;white-space:nowrap;flex-shrink:0';
         chip.innerHTML = `
-            <span style="font-size:12px;color:var(--text-primary);font-weight:500">${product.name.substring(0, 30)}${product.name.length > 30 ? '...' : ''}</span>
+            <span style="font-size:12px;color:var(--text-primary);font-weight:500">${escapeHtml(product.name.substring(0, 30))}${product.name.length > 30 ? '...' : ''}</span>
             <button onclick="removeFromCompare(${product.id})" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px;line-height:1;padding:0" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
         `;
         items.appendChild(chip);
@@ -467,8 +467,8 @@ function openCompareView() {
         let header = document.createElement('div');
         header.style.cssText = 'padding-bottom:8px;border-bottom:2px solid var(--accent);text-align:center';
         header.innerHTML = `
-            <div style="font-size:13px;font-weight:700;color:var(--text-primary)">${product.name.substring(0, 40)}</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${product.brandName || '—'}</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary)">${escapeHtml(product.name.substring(0, 40))}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${escapeHtml(product.brandName || '—')}</div>
         `;
         grid.appendChild(header);
     });
@@ -486,7 +486,7 @@ function openCompareView() {
             
             if (field.type === 'image') {
                 cell.innerHTML = product.imageURL 
-                    ? `<img src="${product.imageURL}" style="width:80px;height:80px;object-fit:contain;border-radius:6px">`
+                    ? `<img src="${escapeHtml(product.imageURL)}" style="width:80px;height:80px;object-fit:contain;border-radius:6px">`
                     : `<div style="width:80px;height:80px;background:var(--bg);border-radius:6px;margin:auto;display:flex;align-items:center;justify-content:center;font-size:24px"><svg class="ic" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></div>`;
             } else if (field.type === 'price') {
                 cell.innerHTML = `<span style="font-size:16px;font-weight:700;color:var(--accent)">₹${(product[field.key] || 0).toLocaleString('en-IN')}</span>`;

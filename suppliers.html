@@ -233,7 +233,7 @@ document.getElementById('category-title').textContent = categoryName + ' — Sup
     container.innerHTML = '';
 
     sup.forEach(function(subcat) {
-        container.innerHTML += `<label class="checkbox-item"><input type="checkbox" id="cb-${subcat.id}"> <span>${subcat.name}</span></label>`;
+        container.innerHTML += `<label class="checkbox-item"><input type="checkbox" id="cb-${subcat.id}"> <span>${escapeHtml(subcat.name)}</span></label>`;
     });
 }
 
@@ -252,7 +252,7 @@ btn.innerHTML = `
     <span class="material-symbols-outlined" style="font-size:24px;display:block;margin-bottom:4px">
     ${filterIcons[subcat.name] || 'category'}
 </span>
-    <span style="font-size:12px">${subcat.name}</span>
+    <span style="font-size:12px">${escapeHtml(subcat.name)}</span>
 `;
 btn.addEventListener('click', function() {
     let subcatId = subcat.id;

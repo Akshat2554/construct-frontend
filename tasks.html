@@ -98,11 +98,11 @@
         card.innerHTML = `
             ${checkboxHtml}
             <div style="flex:1;min-width:0">
-                <div style="font-size:14px;font-weight:600;color:var(--text-primary);${isDone ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${task.title}</div>
-                ${task.description ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:4px">${task.description}</div>` : ''}
+                <div style="font-size:14px;font-weight:600;color:var(--text-primary);${isDone ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${escapeHtml(task.title)}</div>
+                ${task.description ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:4px">${escapeHtml(task.description)}</div>` : ''}
                 <div style="font-size:12px;color:var(--text-muted);margin-top:6px;display:flex;gap:10px;flex-wrap:wrap">
-                    ${options.showAssignedBy && assignedByOther ? `<span>Assigned by ${task.assignedBy}</span>` : ''}
-                    ${options.showAssignedTo ? `<span>Assigned to ${task.assignedTo}</span>` : ''}
+                    ${options.showAssignedBy && assignedByOther ? `<span>Assigned by ${escapeHtml(task.assignedBy)}</span>` : ''}
+                    ${options.showAssignedTo ? `<span>Assigned to ${escapeHtml(task.assignedTo)}</span>` : ''}
                     ${task.dueDate ? `<span>Due ${task.dueDate}</span>` : ''}
                 </div>
             </div>
@@ -177,7 +177,7 @@
             select.innerHTML = '<option value="">Assign to myself</option>' +
                 _allUsers
                     .filter(u => u.username !== currentUsername)
-                    .map(u => `<option value="${u.username}">${u.username}</option>`)
+                    .map(u => `<option value="${escapeHtml(u.username)}">${escapeHtml(u.username)}</option>`)
                     .join('');
         } catch (e) {
             showToast('Could not load the user list — you can still create a task for yourself', 'error');

@@ -159,8 +159,7 @@ function canEditBOQDirectly() {
         sessionStorage.removeItem('construct-token');
         sessionStorage.removeItem('construct-auth');
         sessionStorage.removeItem('construct-user');
-        localStorage.removeItem('selectedProjectId');
-        localStorage.removeItem('selectedProjectName');
+        clearSelectedProject();
         window.location.replace('login.html');
     });
 

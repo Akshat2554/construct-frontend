@@ -121,9 +121,9 @@
                 let isSelf = user.username === currentUsername;
                 let row = document.createElement('tr');
                 row.innerHTML = `
-                    <td style="font-weight:500;white-space:nowrap">${user.username}${isSelf ? ' <span class="badge" style="margin-left:4px">You</span>' : ''}</td>
+                    <td style="font-weight:500;white-space:nowrap">${escapeHtml(user.username)}${isSelf ? ' <span class="badge" style="margin-left:4px">You</span>' : ''}</td>
                     <td>
-                        <select data-username="${user.username}" class="role-select" aria-label="Role for ${user.username}" style="color:${roleColors[user.role] || 'var(--text-primary)'};font-weight:600;padding:5px 30px 5px 10px">
+                        <select data-username="${escapeHtml(user.username)}" class="role-select" aria-label="Role for ${escapeHtml(user.username)}" style="color:${roleColors[user.role] || 'var(--text-primary)'};font-weight:600;padding:5px 30px 5px 10px">
                             <option value="ADMIN" ${user.role === 'ADMIN' ? 'selected' : ''}>Admin</option>
                             <option value="FINANCE" ${user.role === 'FINANCE' ? 'selected' : ''}>Finance</option>
                             <option value="VISUALIZER" ${user.role === 'VISUALIZER' ? 'selected' : ''}>Visualizer</option>
@@ -135,9 +135,9 @@
                     </td>
                     <td style="text-align:right;white-space:nowrap">
                         <div class="row" style="justify-content:flex-end">
-                        <button class="btn btn-secondary btn-sm" style="${user.role === 'ADMIN' ? 'display:none' : ''}" onclick="openAccessModal('${user.username}')">Manage access</button>
-                        <button class="btn btn-secondary btn-sm" onclick="openPasswordModal('${user.username}')">Reset password</button>
-                        <button class="dots-btn hover-danger" style="${isSelf ? 'visibility:hidden' : ''}" onclick="deleteUser('${user.username}')" title="Delete account" aria-label="Delete ${user.username}'s account">${icon('trash')}</button>
+                        <button class="btn btn-secondary btn-sm" style="${user.role === 'ADMIN' ? 'display:none' : ''}" onclick="openAccessModal(${escapeHtml(JSON.stringify(user.username))})">Manage access</button>
+                        <button class="btn btn-secondary btn-sm" onclick="openPasswordModal(${escapeHtml(JSON.stringify(user.username))})">Reset password</button>
+                        <button class="dots-btn hover-danger" style="${isSelf ? 'visibility:hidden' : ''}" onclick="deleteUser(${escapeHtml(JSON.stringify(user.username))})" title="Delete account" aria-label="Delete ${escapeHtml(user.username)}'s account">${icon('trash')}</button>
                         </div>
                     </td>
                 `;
@@ -182,7 +182,7 @@
                 <label class="checkbox-item" style="cursor:pointer">
                     <input type="checkbox" data-project-id="${p.id}" ${assigned.has(p.id) ? 'checked' : ''}
                         onchange="toggleAccess(${p.id}, '${username}', this.checked)">
-                    <span>${p.name}</span>
+                    <span>${escapeHtml(p.name)}</span>
                 </label>
             `).join('');
         }

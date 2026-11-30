@@ -118,9 +118,9 @@
                 <option value="Other">Other</option>
             </select>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
-                <input type="number" id="room-length" placeholder="Length (mm)">
-                <input type="number" id="room-breadth" placeholder="Breadth (mm)">
-                <input type="number" id="room-height" placeholder="Height (mm)">
+                <input type="number" step="any" id="room-length" placeholder="Length (mm)">
+                <input type="number" step="any" id="room-breadth" placeholder="Breadth (mm)">
+                <input type="number" step="any" id="room-height" placeholder="Height (mm)">
             </div>
             <div class="modal-buttons">
                 <button id="room-cancel">Cancel</button>
@@ -149,8 +149,8 @@
 
     <script src="topbar.js?v=2"></script>
 <script>
-    let projectId = localStorage.getItem('selectedProjectId');
-    let projectName = localStorage.getItem('selectedProjectName');
+    let projectId = getProjectId();
+    let projectName = getSelectedProjectName();
     let _renders = [];
     let _renderAssignments = [];
     let currentRenderId = null;
@@ -210,10 +210,10 @@ async function loadVendorShortlist() {
             <tbody>
                 ${shortlist.map(vendor => `
                     <tr>
-                        <td style="font-weight:500">${vendor.supplierName}</td>
-                        <td style="color:var(--text-muted)">${vendor.category || '—'}</td>
-                        <td><span style="font-size:12px;font-weight:600;color:${statusColors[vendor.status]};background:${statusColors[vendor.status]}18;padding:3px 8px;border-radius:4px">${vendor.status}</span></td>
-                        <td style="color:var(--text-secondary)">${vendor.notes || '—'}</td>
+                        <td style="font-weight:500">${escapeHtml(vendor.supplierName)}</td>
+                        <td style="color:var(--text-muted)">${escapeHtml(vendor.category || '—')}</td>
+                        <td><span style="font-size:12px;font-weight:600;color:${statusColors[vendor.status]};background:${statusColors[vendor.status]}18;padding:3px 8px;border-radius:4px">${escapeHtml(vendor.status)}</span></td>
+                        <td style="color:var(--text-secondary)">${escapeHtml(vendor.notes || '—')}</td>
                         <td><button class="hover-danger" onclick="removeVendor(${vendor.id})" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></td>
                     </tr>
                 `).join('')}
@@ -273,8 +273,12 @@ async function loadLayout() {
     let roomsRes = await authFetch('https://construct-backend-production.up.railway.app/api/rooms/' + projectId);
     let allRooms = await roomsRes.json();
 
-    let savedFloors = JSON.parse(localStorage.getItem('floors-' + projectId)) || [1];
-    let floorList = [...new Set([...savedFloors, currentFloor])].sort((a, b) => a - b);
+    // Floors come from the rooms and drawings stored on the server, so everyone sees
+    // the same list. A floor just added here (still empty) is remembered locally until
+    // it gets its first room or drawing.
+    let savedFloors = JSON.parse(localStorage.getItem('floors-' + projectId)) || [];
+    let dataFloors = [...allRooms, ...allDrawings].map(x => parseInt(x.floorNumber)).filter(n => n > 0);
+    let floorList = [...new Set([1, ...dataFloors, ...savedFloors, currentFloor])].sort((a, b) => a - b);
 
     let drawings = allDrawings.filter(d => parseInt(d.floorNumber) === parseInt(currentFloor));
     let rooms = allRooms.filter(r => parseInt(r.floorNumber) === parseInt(currentFloor));
@@ -304,7 +308,7 @@ async function loadLayout() {
                             onchange="uploadDrawing(this, ${currentFloor})">
                     </label>
                 ` : `
-                    <span class="text-12 text-muted" style="align-self:center">${drawings[0].displayName || 'Floor ' + currentFloor + ' drawing'}</span>
+                    <span class="text-12 text-muted" style="align-self:center">${escapeHtml(drawings[0].displayName || 'Floor ' + currentFloor + ' drawing')}</span>
                     <label class="btn btn-secondary">
                         Replace drawing
                         <input type="file" id="drawing-upload" accept="image/*,.pdf" style="display:none"
@@ -367,21 +371,21 @@ totalsBar.className = 'totals-bar';
 totalsBar.innerHTML = `
     <div class="total-field">
         <span class="dim-label">Paint Area</span>
-        <input type="number" id="total-paint-area" value="${project.totalPaintArea || totalPaintArea.toFixed(0)}"
+        <input type="number" step="any" id="total-paint-area" value="${project.totalPaintArea || totalPaintArea.toFixed(0)}"
             class="dim-input" inputmode="decimal" aria-label="Total paint area in square feet"
             onchange="saveProjectTotal('totalPaintArea', this.value)">
         <span class="dim-unit">sqft</span>
     </div>
     <div class="total-field">
         <span class="dim-label">Floor Area</span>
-        <input type="number" id="total-floor-area" value="${project.totalFloorArea || totalFloorArea.toFixed(0)}"
+        <input type="number" step="any" id="total-floor-area" value="${project.totalFloorArea || totalFloorArea.toFixed(0)}"
             class="dim-input" inputmode="decimal" aria-label="Total floor area in square feet"
             onchange="saveProjectTotal('totalFloorArea', this.value)">
         <span class="dim-unit">sqft</span>
     </div>
     <div class="total-field">
         <span class="dim-label">Ceiling Area</span>
-        <input type="number" id="total-ceiling-area" value="${project.totalCeilingArea || totalCeilingArea.toFixed(0)}"
+        <input type="number" step="any" id="total-ceiling-area" value="${project.totalCeilingArea || totalCeilingArea.toFixed(0)}"
             class="dim-input" inputmode="decimal" aria-label="Total ceiling area in square feet"
             onchange="saveProjectTotal('totalCeilingArea', this.value)">
         <span class="dim-unit">sqft</span>
@@ -477,31 +481,31 @@ async function uploadDrawing(input, floorNumber, existingId) {
         remarks = await uiPrompt('Why is this drawing being replaced? (optional)', '', { confirmLabel: 'Replace drawing' }) || '';
     }
 
-    if (existingId) {
-        await authFetch('https://construct-backend-production.up.railway.app/api/drawings/' + existingId, { method: 'DELETE' });
-    }
-
+    // Upload the new drawing first; only remove the old one once the new one is saved,
+    // so a failed upload never leaves the floor without a drawing.
     let formData = new FormData();
     formData.append('file', file);
 
-    let uploadRes = await authFetch('https://construct-backend-production.up.railway.app/api/files/upload', {
-        method: 'POST',
-        body: formData
-    });
+    let uploadRes;
+    try {
+        uploadRes = await authFetch(`${API}/api/files/upload`, { method: 'POST', body: formData });
+    } catch (e) { input.value = ''; return; }
+    if (!uploadRes.ok) { showToast("Couldn't upload the drawing. Please try again.", 'error'); input.value = ''; return; }
     let fileName = await uploadRes.text();
 
     let today = new Date().toISOString().split('T')[0];
-    await authFetch('https://construct-backend-production.up.railway.app/api/drawings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            projectId: parseInt(projectId),
-            fileName: fileName,
-            displayName: 'Floor ' + floorNumber + ' Drawing',
-            uploadedAt: today,
-            floorNumber: floorNumber
-        })
-    });
+    let created = await saveRequest(`${API}/api/drawings`, 'POST', {
+        projectId: parseInt(projectId),
+        fileName: fileName,
+        displayName: 'Floor ' + floorNumber + ' Drawing',
+        uploadedAt: today,
+        floorNumber: floorNumber
+    }, "Couldn't save the drawing. Please try again.");
+    if (!created) { input.value = ''; return; }
+
+    if (existingId) {
+        await saveRequest(`${API}/api/drawings/${existingId}`, 'DELETE', undefined, 'The new drawing is saved, but the old one could not be removed.');
+    }
 
     createVersion(
         existingId ? 'Drawing replaced on Floor ' + floorNumber : 'Drawing uploaded on Floor ' + floorNumber,
@@ -594,9 +598,9 @@ let wallArea = room.wallArea || 0;
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
                 <div style="display:flex;align-items:center;gap:8px">
                     <div style="width:22px;height:22px;background:var(--accent);color:white;border-radius:50%;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">${index + 1}</div>
-                    <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${room.name}</div>
+                    <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${escapeHtml(room.name)}</div>
                 </div>
-                <span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 8px;border-radius:4px;font-weight:500">${room.roomType || '—'}</span>
+                <span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 8px;border-radius:4px;font-weight:500">${escapeHtml(room.roomType || '—')}</span>
             </div>
             ${room.length ? `<div style="font-size:12px;color:var(--text-muted)">${room.length} × ${room.breadth} × ${room.height} mm</div>` : ''}
             ${area ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${area} sqft floor</div>` : ''}
@@ -640,7 +644,7 @@ async function renderRenderPins(renderId) {
             style="display:none;position:absolute;bottom:28px;left:50%;transform:translateX(-50%);background:white;border:1px solid var(--border);border-radius:8px;padding:10px 12px;min-width:160px;box-shadow:0 4px 16px rgba(0,0,0,0.15);pointer-events:all;z-index:100;font-weight:normal"
             onmouseleave="this.style.display='none'">
             <div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:4px">${productName}</div>
-            ${pin.note ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${pin.note}</div>` : ''}
+            ${pin.note ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${escapeHtml(pin.note)}</div>` : ''}
             <button data-pin-id="${pin.id}"
     style="font-size:12px;color:var(--destructive);background:none;border:none;cursor:pointer;font-family:inherit;padding:0">Remove pin</button>
         </div>
@@ -778,8 +782,8 @@ async function openRoomDetail(room) {
             <!-- Back + Room name + tag -->
             <div class="room-title">
                 <button class="icon-btn" onclick="loadLayout()" aria-label="Back to floor plan" title="Back to floor plan">${icon('arrowLeft')}</button>
-                <h2 class="room-name">${room.name}</h2>
-                <span class="badge badge-accent">${room.roomType || '—'}</span>
+                <h2 class="room-name">${escapeHtml(room.name)}</h2>
+                <span class="badge badge-accent">${escapeHtml(room.roomType || '—')}</span>
             </div>
 
             <!-- Divider -->
@@ -789,7 +793,7 @@ async function openRoomDetail(room) {
             <div class="room-dims">
                 <div class="dim-field">
                     <span class="dim-label" title="Length">L</span>
-                    <input type="number" value="${room.length || ''}" 
+                    <input type="number" step="any" value="${room.length || ''}" 
                         onchange="updateRoomDimension(${room.id}, 'length', this.value)"
                         placeholder="—" inputmode="decimal" class="dim-input"
                         aria-label="${room.name} dimension in millimetres">
@@ -797,7 +801,7 @@ async function openRoomDetail(room) {
                 </div>
                 <div class="dim-field">
                     <span class="dim-label" title="Breadth">B</span>
-                    <input type="number" value="${room.breadth || ''}" 
+                    <input type="number" step="any" value="${room.breadth || ''}" 
                         onchange="updateRoomDimension(${room.id}, 'breadth', this.value)"
                         placeholder="—" inputmode="decimal" class="dim-input"
                         aria-label="${room.name} dimension in millimetres">
@@ -805,7 +809,7 @@ async function openRoomDetail(room) {
                 </div>
                 <div class="dim-field">
                     <span class="dim-label" title="Height">H</span>
-                    <input type="number" value="${room.height || ''}" 
+                    <input type="number" step="any" value="${room.height || ''}" 
                         onchange="updateRoomDimension(${room.id}, 'height', this.value)"
                         placeholder="—" inputmode="decimal" class="dim-input"
                         aria-label="${room.name} dimension in millimetres">
@@ -835,7 +839,7 @@ async function openRoomDetail(room) {
             <div class="room-divider" aria-hidden="true"></div>
 
             <!-- Delete -->
-            <button class="btn btn-ghost btn-sm hover-danger room-delete" onclick="deleteRoom(${room.id}, '${room.name}')">Delete room</button>
+            <button class="btn btn-ghost btn-sm hover-danger room-delete" onclick="deleteRoom(${room.id}, ${escapeHtml(JSON.stringify(room.name))})">Delete room</button>
         </div>
 
         <!-- hidden inputs for calculators -->
@@ -856,7 +860,7 @@ async function openRoomDetail(room) {
                         <div onclick="switchRender(${r.id})" id="thumb-${r.id}"
                             style="position:relative;flex-shrink:0;width:120px;height:80px;border-radius:6px;overflow:hidden;cursor:pointer;border:2px solid ${i === 0 ? 'var(--accent)' : 'var(--border)'}">
                             <img src="${r.fileName}" style="width:100%;height:100%;object-fit:cover">
-                            <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.55);padding:2px 5px;font-size:12px;color:white;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${r.displayName || 'View ' + (i+1)}</div>
+                            <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.55);padding:2px 5px;font-size:12px;color:white;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${escapeHtml(r.displayName || 'View ' + (i+1))}</div>
                             <button onclick="event.stopPropagation();deleteRender(${r.id})"
                                 style="position:absolute;top:3px;right:3px;width:15px;height:15px;border-radius:50%;background:rgba(0,0,0,0.6);border:none;color:white;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
                         </div>
@@ -1044,7 +1048,7 @@ async function renderCalculators() {
 
     // Ceiling
     let perimeterMm = 2 * (length + breadth);
-    let edgeTrim = perimeterMm > 0 ? Math.ceil(perimeterMm / (600 * 304.8)) : 0;
+    let edgeTrim = perimeterMm > 0 ? Math.ceil(perimeterMm / 304.8) : 0; // mm → running feet
 
     // Group openings
     let doors = _roomOpenings.filter(o => o.type === 'door');
@@ -1089,7 +1093,7 @@ async function renderCalculators() {
                     <input type="checkbox" ${item.active !== false ? 'checked' : ''}
                         onchange="toggleOpening(${item.id}, this.checked)"
                         style="accent-color:var(--accent)">
-                    <span style="flex:1;font-size:12px;color:var(--text-primary)">${item.name}</span>
+                    <span style="flex:1;font-size:12px;color:var(--text-primary)">${escapeHtml(item.name)}</span>
                     <span style="font-size:12px;color:var(--text-muted)">${(item.area||0).toFixed(1)} sqft</span>
                     <span style="font-size:12px;padding:1px 5px;border-radius:3px;background:${item.itemType==='exclusion'?'#C0392B18':'#2E4F4218'};color:${item.itemType==='exclusion'?'var(--destructive)':'var(--accent)'}">${item.itemType}</span>
                     <button onclick="deleteOpening(${item.id})" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:12px" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
@@ -1122,7 +1126,7 @@ async function renderCalculators() {
                     <span id="paint-result" style="font-size:12px;font-weight:600;color:var(--accent);width:70px;text-align:right">${paintLitres > 0 ? paintLitres.toFixed(1) + ' L' : '—'}</span>
                 </div>
                 <div style="margin-top:6px">
-                    <input type="number" id="paint-final" placeholder="Final (L)"
+                    <input type="number" step="any" id="paint-final" placeholder="Final (L)"
                         onchange="saveRoomFinal('finalPaint', this.value)"
                         style="width:100%;padding:3px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;background:var(--bg);font-family:inherit">
                 </div>
@@ -1140,7 +1144,7 @@ async function renderCalculators() {
                     <span id="floor-result" style="font-size:12px;font-weight:600;color:var(--accent);width:70px;text-align:right">${tiles > 0 ? tiles + ' tiles' : '—'}</span>
                 </div>
                 <div style="margin-top:6px">
-                    <input type="number" id="floor-final" placeholder="Final (tiles)"
+                    <input type="number" step="any" id="floor-final" placeholder="Final (tiles)"
                         onchange="saveRoomFinal('finalFloor', this.value)"
                         style="width:100%;padding:3px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;background:var(--bg);font-family:inherit">
                 </div>
@@ -1158,7 +1162,7 @@ async function renderCalculators() {
                     <span id="ceiling-result" style="font-size:12px;font-weight:600;color:var(--accent);width:70px;text-align:right">${netFloorArea > 0 ? Math.ceil(netFloorArea) + ' sqft' : '—'}</span>
                 </div>
                 <div style="margin-top:6px">
-                    <input type="number" id="ceiling-final" placeholder="Final (sqft)"
+                    <input type="number" step="any" id="ceiling-final" placeholder="Final (sqft)"
                         onchange="saveRoomFinal('finalCeiling', this.value)"
                         style="width:100%;padding:3px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;background:var(--bg);font-family:inherit">
                 </div>
@@ -1280,13 +1284,13 @@ async function openCalcModal(type) {
         <div style="display:flex;gap:16px;align-items:center">
             <div style="display:flex;align-items:center;gap:6px">
                 <span style="font-size:12px;color:var(--text-muted)">Coats</span>
-                <input type="number" id="modal-paint-coats" value="${_roomCalcValues.paintCoats}" min="1"
+                <input type="number" step="any" id="modal-paint-coats" value="${_roomCalcValues.paintCoats}" min="1"
                     style="width:50px;padding:4px;border:1px solid var(--border);border-radius:4px;font-size:13px;text-align:center;background:var(--bg);font-family:inherit"
                     oninput="recalcModal()">
             </div>
             <div style="display:flex;align-items:center;gap:6px">
                 <span style="font-size:12px;color:var(--text-muted)">Coverage (sqft/L)</span>
-                <input type="number" id="modal-paint-coverage" value="${_roomCalcValues.paintCoverage}"
+                <input type="number" step="any" id="modal-paint-coverage" value="${_roomCalcValues.paintCoverage}"
                     style="width:60px;padding:4px;border:1px solid var(--border);border-radius:4px;font-size:13px;text-align:center;background:var(--bg);font-family:inherit"
                     oninput="recalcModal()">
             </div>
@@ -1298,13 +1302,13 @@ async function openCalcModal(type) {
             <div style="display:flex;gap:16px;align-items:center">
                 <div style="display:flex;align-items:center;gap:6px">
                     <span style="font-size:12px;color:var(--text-muted)">Tile size (mm)</span>
-                    <input type="number" id="modal-floor-tile" value="${_roomCalcValues.floorTile}" min="1"
+                    <input type="number" step="any" id="modal-floor-tile" value="${_roomCalcValues.floorTile}" min="1"
                         style="width:50px;padding:4px;border:1px solid var(--border);border-radius:4px;font-size:13px;text-align:center;background:var(--bg);font-family:inherit"
                         oninput="recalcModal()">
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
                     <span style="font-size:12px;color:var(--text-muted)">Wastage %</span>
-                    <input type="number" id="modal-floor-wastage" value="${_roomCalcValues.floorWastage}"
+                    <input type="number" step="any" id="modal-floor-wastage" value="${_roomCalcValues.floorWastage}"
                         style="width:60px;padding:4px;border:1px solid var(--border);border-radius:4px;font-size:13px;text-align:center;background:var(--bg);font-family:inherit"
                         oninput="recalcModal()">
                 </div>
@@ -1399,10 +1403,10 @@ function renderUpdates(searchTerm) {
             html += `
                 <div style="display:grid;grid-template-columns:55px 80px 1fr;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--border)">
                     <span style="font-size:12px;color:var(--text-muted)">${time}</span>
-                    <span style="font-size:12px;font-weight:600;color:var(--accent)">${log.username}</span>
+                    <span style="font-size:12px;font-weight:600;color:var(--accent)">${escapeHtml(log.username)}</span>
                     <div>
-                        <div style="font-size:13px;font-weight:500;color:var(--text-primary)">${log.action}</div>
-                        ${log.details ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px">${log.details}</div>` : ''}
+                        <div style="font-size:13px;font-weight:500;color:var(--text-primary)">${escapeHtml(log.action)}</div>
+                        ${log.details ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px">${escapeHtml(log.details)}</div>` : ''}
                     </div>
                 </div>
             `;
@@ -1446,10 +1450,10 @@ function renderCalcItems() {
             let row = document.createElement('div');
             row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:6px';
             row.innerHTML = `
-                <input type="text" value="${item.name}" placeholder="Name"
+                <input type="text" value="${escapeHtml(item.name)}" placeholder="Name"
                     style="flex:1;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg)"
                     onchange="updateCalcItem(${item.id}, 'name', this.value)">
-                <input type="number" value="${item.area}" placeholder="sqft"
+                <input type="number" step="any" value="${item.area}" placeholder="sqft"
                     style="width:70px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;text-align:center;background:var(--bg)"
                     onchange="updateCalcItem(${item.id}, 'area', this.value)">
                 <span class="dim-unit">sqft</span>
@@ -1508,8 +1512,8 @@ function recalcModal() {
     let totalInclusions = _calcItems.inclusion.reduce((s, i) => s + (parseFloat(i.area) || 0), 0);
     let netArea = Math.max(0, baseArea - totalExclusions + totalInclusions);
     
-    let exclusionLines = _calcItems.exclusion.map(i => `- ${i.area || 0} sqft (${i.name || 'unnamed'})`).join('<br>');
-    let inclusionLines = _calcItems.inclusion.map(i => `+ ${i.area || 0} sqft (${i.name || 'unnamed'})`).join('<br>');
+    let exclusionLines = _calcItems.exclusion.map(i => `- ${i.area || 0} sqft (${escapeHtml(i.name || 'unnamed')})`).join('<br>');
+    let inclusionLines = _calcItems.inclusion.map(i => `+ ${i.area || 0} sqft (${escapeHtml(i.name || 'unnamed')})`).join('<br>');
     
     let result = '—';
     let workingHtml = `${baseArea} sqft (base)`;
@@ -1534,9 +1538,9 @@ function recalcModal() {
     let length = _roomCalcValues.length;
     let breadth = _roomCalcValues.breadth;
     let perimeter = 2 * (length + breadth);
-    let edgeTrim = Math.ceil(perimeter / (600 * 304.8));
+    let edgeTrim = perimeter > 0 ? Math.ceil(perimeter / 304.8) : 0; // mm → running feet
     result = Math.ceil(netArea) + ' sqft + ' + edgeTrim + ' rft trim';
-        workingHtml += `<br>Perimeter: ${(perimeter/1000).toFixed(2)}m → ${edgeTrim} rft edge trim`;
+        workingHtml += `<br>Perimeter: ${(perimeter/1000).toFixed(2)} m ÷ 0.3048 = ${edgeTrim} rft edge trim`;
         workingHtml += `<br>Result: <strong>${result}</strong>`;
     }
     
@@ -1656,7 +1660,7 @@ async function openOpeningModal(type) {
                 <input type="checkbox" ${item.active !== false ? 'checked' : ''}
                     onchange="toggleOpening(${item.id}, this.checked)"
                     style="accent-color:var(--accent)">
-                <span style="flex:1;font-size:13px;color:var(--text-primary)">${item.name}</span>
+                <span style="flex:1;font-size:13px;color:var(--text-primary)">${escapeHtml(item.name)}</span>
                 ${item.width && item.height ? `<span style="font-size:12px;color:var(--text-muted)">${item.width}×${item.height}mm</span>` : ''}
                 <span style="font-size:12px;font-weight:600;color:var(--accent)">${(item.area||0).toFixed(2)} sqft</span>
                 <button class="hover-danger" onclick="deleteOpening(${item.id})"
@@ -1735,10 +1739,10 @@ async function loadVendorShortlist() {
         html += '<table class="list-table"><thead><tr><th>Supplier</th><th>Category</th><th>Status</th><th>Notes</th><th></th></tr></thead><tbody>';
         shortlist.forEach(function(vendor) {
             html += `<tr>
-                <td style="font-weight:500">${vendor.supplierName}${vendor.category ? ` <span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 6px;border-radius:4px;margin-left:6px">${vendor.category}</span>` : ''}</td>
-                <td style="color:var(--text-muted)">${vendor.category || '—'}</td>
-                <td><span style="font-size:12px;font-weight:600;color:${statusColors[vendor.status]};background:${statusColors[vendor.status]}18;padding:3px 8px;border-radius:4px">${vendor.status}</span></td>
-                <td style="color:var(--text-secondary)">${vendor.notes || '—'}</td>
+                <td style="font-weight:500">${escapeHtml(vendor.supplierName)}${vendor.category ? ` <span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 6px;border-radius:4px;margin-left:6px">${escapeHtml(vendor.category)}</span>` : ''}</td>
+                <td style="color:var(--text-muted)">${escapeHtml(vendor.category || '—')}</td>
+                <td><span style="font-size:12px;font-weight:600;color:${statusColors[vendor.status]};background:${statusColors[vendor.status]}18;padding:3px 8px;border-radius:4px">${escapeHtml(vendor.status)}</span></td>
+                <td style="color:var(--text-secondary)">${escapeHtml(vendor.notes || '—')}</td>
                 <td><button class="hover-danger" onclick="removeVendor(${vendor.id})" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></td>
             </tr>`;
         });
@@ -1890,13 +1894,13 @@ updateCartCount();
                 <div id="opening-dimension-fields" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
                     <div>
                         <div style="font-size:12px;color:var(--text-muted);margin-bottom:3px">Width (mm)</div>
-                        <input type="number" id="opening-width" placeholder="e.g. 900"
+                        <input type="number" step="any" id="opening-width" placeholder="e.g. 900"
                             style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg)"
                             oninput="updateOpeningArea()">
                     </div>
                     <div>
                         <div style="font-size:12px;color:var(--text-muted);margin-bottom:3px">Height (mm)</div>
-                        <input type="number" id="opening-height" placeholder="e.g. 2100"
+                        <input type="number" step="any" id="opening-height" placeholder="e.g. 2100"
                             style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg)"
                             oninput="updateOpeningArea()">
                     </div>
@@ -1904,7 +1908,7 @@ updateCartCount();
 
                 <div id="opening-area-field" style="display:none">
                     <div style="font-size:12px;color:var(--text-muted);margin-bottom:3px">Area (sqft)</div>
-                    <input type="number" id="opening-area" placeholder="e.g. 12.5"
+                    <input type="number" step="any" id="opening-area" placeholder="e.g. 12.5"
                         style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg)">
                 </div>
 

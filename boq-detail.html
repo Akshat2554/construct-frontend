@@ -242,8 +242,8 @@
 
     <script src="topbar.js?v=2"></script>
     <script>
-        let projectId = localStorage.getItem('selectedProjectId');
-        let projectName = localStorage.getItem('selectedProjectName');
+        let projectId = getProjectId();
+        let projectName = getSelectedProjectName();
         document.getElementById('project-title').textContent = projectName || 'BOQ';
 
         // The project name/id above come from localStorage, cached from whenever a
@@ -260,8 +260,7 @@
             try {
                 let res = await authFetch(`https://construct-backend-production.up.railway.app/api/projects/${projectId}`);
                 if (!res.ok) {
-                    localStorage.removeItem('selectedProjectId');
-                    localStorage.removeItem('selectedProjectName');
+                    clearSelectedProject();
                     showNoProjectState();
                     return false;
                 }
@@ -296,6 +295,17 @@
     let badge = document.getElementById('cart-count');
     if (badge) badge.textContent = count;
 }
+
+        // One rule for every total: missing rate or quantity counts as 0, never NaN
+        // A row with no quantity stored counts as 1 (that's what it was created with); 0 stays 0.
+        function qtyOf(item) {
+            let q = Number(item.quantity);
+            return item.quantity === null || item.quantity === undefined || item.quantity === '' || !isFinite(q) ? 1 : q;
+        }
+        function lineAmount(rate, qty) {
+            let r = Number(rate), q = Number(qty);
+            return (isFinite(r) ? r : 0) * (isFinite(q) ? q : 0);
+        }
 
         function formatNum(n) {
             return (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -421,7 +431,7 @@ document.getElementById('confirm-btn-category').onclick = async function() {
         card.innerHTML = `
             <div onclick="toggleVendorCard(this)" 
                 style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between">
-                <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${supplierName}</div>
+                <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${escapeHtml(supplierName)}</div>
                 <div style="display:flex;align-items:center;gap:8px">
                     <span style="font-size:12px;color:var(--text-muted)">${products.length} product${products.length !== 1 ? 's' : ''}</span>
                     <span class="chev" style="color:var(--text-muted)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -429,7 +439,7 @@ document.getElementById('confirm-btn-category').onclick = async function() {
             </div>
             <div class="vendor-products" style="display:none;padding:0 16px 12px;border-top:1px solid var(--border)">
                 ${products.map(p => `
-                    <div style="font-size:13px;color:var(--text-secondary);padding:6px 0;border-bottom:1px solid var(--border-subtle)">${p}</div>
+                    <div style="font-size:13px;color:var(--text-secondary);padding:6px 0;border-bottom:1px solid var(--border-subtle)">${escapeHtml(p)}</div>
                 `).join('')}
             </div>
         `;
@@ -501,8 +511,8 @@ async function getGroups() {
 
             Object.keys(groups).forEach(function(category) {
     let items = groups[category];
-    let supTotal = items.reduce((s, i) => s + (i.unitPrice * i.quantity), 0);
-    let instTotal = items.reduce((s, i) => s + ((i.installRate || 0) * i.quantity), 0);
+    let supTotal = items.reduce((s, i) => s + lineAmount(i.unitPrice, qtyOf(i)), 0);
+    let instTotal = items.reduce((s, i) => s + lineAmount(i.installRate, qtyOf(i)), 0);
     let total = supTotal + instTotal;
     grandSupply += supTotal;
     grandInstall += instTotal;
@@ -512,10 +522,10 @@ async function getGroups() {
     row.style.cursor = 'pointer';
     row.innerHTML = `
         <td>${sno++}</td>
-        <td style="font-weight:500;color:var(--text-primary)">${category}</td>
+        <td style="font-weight:500;color:var(--text-primary)">${escapeHtml(category)}</td>
         <td class="cost-col num" style="font-weight:600;color:var(--accent)">₹${formatNum(total)}</td>
         <td>
-            <input type="text" value="${categoryNotes[encodeURIComponent(category)] || ''}" 
+            <input type="text" value="${escapeHtml(categoryNotes[encodeURIComponent(category)] || '')}" 
                 placeholder="Add a remark" aria-label="Remarks for ${category}"
                 class="ghost-input" style="width:100%;margin:0"
                 onchange="saveBoqNote('${encodeURIComponent(category)}', this.value)">
@@ -550,6 +560,7 @@ async function getGroups() {
 
         // ===== Category Detail =====
         async function loadCategoryDetail(category) {
+            _currentCategory = category;
             let [cart, allSubItems] = await Promise.all([
         getCart(),
         authFetch(`https://construct-backend-production.up.railway.app/api/boq-subitems/project/${projectId}`).then(r => r.json())
@@ -602,8 +613,8 @@ async function getGroups() {
             }
 
             function buildItemRow(item, sno) {
-                let supAmt = (item.unitPrice || 0) * (item.quantity || 1);
-                let instAmt = (item.installRate || 0) * (item.quantity || 1);
+                let supAmt = lineAmount(item.unitPrice, qtyOf(item));
+                let instAmt = lineAmount(item.installRate, qtyOf(item));
                 let total = supAmt + instAmt;
                 supTotal += supAmt;
                 instTotal += instAmt;
@@ -616,7 +627,7 @@ async function getGroups() {
                 let hasStagedEdit = financeMode && Object.keys(staged).length > 0;
                 let effUnitPrice = staged.unitPrice !== undefined ? staged.unitPrice : (item.unitPrice || 0);
                 let effInstallRate = staged.installRate !== undefined ? staged.installRate : (item.installRate || 0);
-                let effQuantity = staged.quantity !== undefined ? staged.quantity : (item.quantity || 1);
+                let effQuantity = staged.quantity !== undefined ? staged.quantity : qtyOf(item);
 
                 let row = document.createElement('tr');
                 if (pending) row.classList.add('row-pending');
@@ -639,63 +650,30 @@ async function getGroups() {
 
                 let assignCell = readOnly ? '<td></td>' : `
     <td style="padding:6px">
-    <button class="hover-accent" onclick="openAssignModal(${item.id}, '${item.name.replace(/'/g, "\\'")}')"
-        style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:12px;font-family:inherit;cursor:pointer;white-space:nowrap">
+    <button class="btn btn-secondary btn-sm" onclick="openAssignModal(${item.id}, ${escapeHtml(JSON.stringify(item.name))})">
         Assign
     </button>
 </td>`;
 
                 let qtyCell;
                 if (readOnly) {
-                    qtyCell = `<td>${item.quantity || 1}</td>`;
+                    qtyCell = `<td class="num">${qtyOf(item)}</td>`;
                 } else if (financeMode) {
                     qtyCell = `<td>
-                        <input type="number" value="${effQuantity}" min="1"
+                        <input type="number" value="${effQuantity}" min="0" step="any" inputmode="decimal"
                             class="cell-input" style="width:68px"
-                            onchange="stageFinanceEdit(${item.id}, 'quantity', parseInt(this.value)); loadCategoryDetail('${category}');">
+                            onchange="stageFinanceEdit(${item.id}, 'quantity', parseAmount(this.value)); reloadBoq();">
                     </td>`;
                 } else {
+                    let q = qtyOf(item);
+                    let down = Math.max(Math.min(q, 1), Math.round((q - 1) * 1000) / 1000);
                     qtyCell = `
                     <td>
-    <div style="display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;overflow:hidden">
-        <button class="hover-bg" onclick="(async()=>{
-            let newQty = ${(item.quantity||1)-1 < 1 ? 1 : (item.quantity||1)-1};
-            let assignRes = await authFetch('${API}/api/room-assignments/boq/${item.id}?projectId=${projectId}');
-            let assignments = await assignRes.json();
-            let totalAssigned = assignments.reduce((s, a) => s + (a.quantity || 0), 0);
-            if (newQty < totalAssigned) {
-                let roomDetails = assignments.map(a => a.roomName + ' ' + a.quantity).join(', ');
-                showToast('Can’t go below ' + totalAssigned + ', that many are assigned to rooms (' + roomDetails + ')', 'error', 7000);
-                return;
-            }
-            await updateQuantity(${item.productId}, newQty);
-            await loadCategoryDetail('${category}');
-            await loadSummary();
-        })()"
-            style="width:22px;height:22px;border:none;background:transparent;color:var(--text-secondary);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">−</button>
-        <input type="number" value="${item.quantity || 1}" min="1"
-            style="width:26px;height:20px;border:none;text-align:center;font-family:inherit;font-size:12px;font-weight:600;color:var(--text-primary);background:transparent;outline:none;-moz-appearance:textfield;appearance:textfield"
-            onchange="(async()=>{
-                let newQty = parseInt(this.value);
-                let assignRes = await authFetch('${API}/api/room-assignments/boq/${item.id}?projectId=${projectId}');
-                let assignments = await assignRes.json();
-                let totalAssigned = assignments.reduce((s, a) => s + (a.quantity || 0), 0);
-                if (newQty < totalAssigned) {
-                    let roomDetails = assignments.map(a => a.roomName + ' ' + a.quantity).join(', ');
-                    showToast('Can’t go below ' + totalAssigned + ', that many are assigned to rooms (' + roomDetails + ')', 'error', 7000);
-                    this.value = ${item.quantity};
-                    return;
-                }
-                await updateQuantity(${item.productId}, newQty);
-                await loadCategoryDetail('${category}');
-                await loadSummary();
-            })()">
-        <button class="hover-bg" onclick="(async()=>{
-            await updateQuantity(${item.productId}, ${(item.quantity||1)+1});
-            await loadCategoryDetail('${category}');
-            await loadSummary();
-        })()"
-            style="width:22px;height:22px;border:none;background:transparent;color:var(--accent);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">+</button>
+    <div class="qty-stepper">
+        <button type="button" class="hover-bg" aria-label="Decrease quantity" onclick="changeQty(${item.id}, ${down})">−</button>
+        <input type="number" value="${q}" min="0" step="any" inputmode="decimal" aria-label="Quantity"
+            onchange="changeQty(${item.id}, this.value, this, ${q})">
+        <button type="button" class="hover-bg" aria-label="Increase quantity" onclick="changeQty(${item.id}, ${Math.round((q + 1) * 1000) / 1000})">+</button>
     </div>
 </td>`;
                 }
@@ -718,15 +696,15 @@ async function getGroups() {
                     let effInstAmt = effInstallRate * effQuantity;
                     let effTotal = effSupAmt + effInstAmt;
                     rateSupplyCell = `<td class="cost-col num">
-                        <input type="number" value="${effUnitPrice}"
+                        <input type="number" step="any" value="${effUnitPrice}"
                             class="cell-input${staged.unitPrice !== undefined ? ' is-staged' : ''}" style="width:88px"
-                            onchange="stageFinanceEdit(${item.id}, 'unitPrice', parseFloat(this.value)); loadCategoryDetail('${category}');">
+                            onchange="stageFinanceEdit(${item.id}, 'unitPrice', parseAmount(this.value)); reloadBoq();">
                         ${pendingNote(item.pendingUnitPrice)}
                     </td>`;
                     rateInstallCell = `<td class="cost-col num">
-                        <input type="number" value="${effInstallRate}"
+                        <input type="number" step="any" value="${effInstallRate}"
                             class="cell-input${staged.installRate !== undefined ? ' is-staged' : ''}" style="width:88px"
-                            onchange="stageFinanceEdit(${item.id}, 'installRate', parseFloat(this.value)); loadCategoryDetail('${category}');">
+                            onchange="stageFinanceEdit(${item.id}, 'installRate', parseAmount(this.value)); reloadBoq();">
                         ${pendingNote(item.pendingInstallRate)}
                     </td>`;
                     amtSupplyCell = `<td class="cost-col num">₹${formatNum(effSupAmt)}</td>`;
@@ -737,55 +715,55 @@ async function getGroups() {
                     </td>`;
                 } else {
                     rateSupplyCell = `<td class="cost-col num">
-                        <input type="number" value="${item.unitPrice || 0}"
+                        <input type="number" step="any" value="${item.unitPrice || 0}"
                             class="cell-input" style="width:88px"
-                            onchange="(async()=>{await updatePrice(${item.productId}, this.value); await loadCategoryDetail('${category}'); await loadSummary();})()">
+                            onchange="saveRate(${item.id}, 'supply', this.value)">
                     </td>`;
                     rateInstallCell = `<td class="cost-col num">
-                        <input type="number" value="${item.installRate || 0}"
+                        <input type="number" step="any" value="${item.installRate || 0}"
                             class="cell-input" style="width:88px"
-                            onchange="(async()=>{await updateInstallRate(${item.productId}, this.value); await loadCategoryDetail('${category}'); await loadSummary();})()">
+                            onchange="saveRate(${item.id}, 'install', this.value)">
                     </td>`;
                     amtSupplyCell = `<td class="cost-col num">
-    <input type="number" value="${supAmt.toFixed(2)}"
+    <input type="number" step="any" value="${supAmt.toFixed(2)}"
         class="cell-input" style="width:98px"
-        onchange="(async()=>{await updatePrice(${item.productId}, this.value / ${item.quantity || 1}); await loadCategoryDetail('${category}'); await loadSummary();})()">
+        onchange="saveAmount(${item.id}, 'supply', this.value, ${qtyOf(item)})">
 </td>`;
                     amtInstallCell = `<td class="cost-col num">
-    <input type="number" value="${instAmt.toFixed(2)}"
+    <input type="number" step="any" value="${instAmt.toFixed(2)}"
         class="cell-input" style="width:98px"
-        onchange="(async()=>{await updateInstallRate(${item.productId}, this.value / ${item.quantity || 1}); await loadCategoryDetail('${category}'); await loadSummary();})()">
+        onchange="saveAmount(${item.id}, 'install', this.value, ${qtyOf(item)})">
 </td>`;
                     totalCell = `<td class="cost-col num" style="font-weight:600;color:var(--accent)">₹${formatNum(total)}${pending ? `
                         <div style="display:flex;gap:4px;margin-top:4px">
-                            <button onclick="(async()=>{await approveBOQChange(${item.id}, ${JSON.stringify(item.name)}, ${JSON.stringify(describePendingChange(item))}); await loadCategoryDetail('${category}'); await loadSummary();})()" class="btn btn-sm" style="background:var(--success);border-color:var(--success);color:#fff">Approve</button>
-                            <button onclick="(async()=>{await rejectBOQChange(${item.id}, ${JSON.stringify(item.name)}, ${JSON.stringify(describePendingChange(item))}); await loadCategoryDetail('${category}');})()" class="btn btn-sm btn-danger">Reject</button>
+                            <button type="button" onclick="decideBOQChange(${item.id}, 'approve', this)" class="btn btn-sm" style="background:var(--success);border-color:var(--success);color:#fff">Approve</button>
+                            <button type="button" onclick="decideBOQChange(${item.id}, 'reject', this)" class="btn btn-sm btn-danger">Reject</button>
                         </div>` : ''}</td>`;
                 }
 
                 let subcatCell = readOnly
                     ? ''
-                    : `<input type="text" value="${(item.subcategory || '').replace(/"/g, '&quot;')}" placeholder="Section (e.g. Electrical)"
+                    : `<input type="text" value="${escapeHtml(item.subcategory || '')}" placeholder="Section (e.g. Electrical)"
                         class="ghost-input" aria-label="Section"
-                        onchange="(async()=>{await updateBOQItemField(${item.id}, 'subcategory', this.value); await buildCategoryNav(); await loadCategoryDetail('${category}');})()">`;
+                        onchange="(async()=>{await updateBOQItemField(${item.id}, 'subcategory', this.value); await buildCategoryNav(); await reloadBoq();})()">`;
 
-                let remarksCell = readOnly ? `<td>${item.remarks || '—'}</td>` : `
+                let remarksCell = readOnly ? `<td>${escapeHtml(item.remarks || '—')}</td>` : `
                     <td>
-                        <input type="text" value="${item.remarks || ''}" placeholder="—"
+                        <input type="text" value="${escapeHtml(item.remarks || '')}" placeholder="—"
                             class="cell-input" style="width:108px"
-                            onchange="(async()=>{await updateRemarks(${item.productId}, this.value);})()">
+                            onchange="updateRemarks(${item.id}, this.value)">
                     </td>`;
 
                 let deleteCell = readOnly ? '<td></td>' : `
                     <td>
-                        <button class="icon-btn hover-danger" title="Remove from BOQ" aria-label="Remove from BOQ" onclick="(async () => { await removeFromCart(${item.productId}, ${item.id}); await loadCategoryDetail('${category}'); await loadSummary(); buildCategoryNav(); })()"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                        <button class="icon-btn hover-danger" title="Remove from BOQ" aria-label="Remove from BOQ" onclick="(async () => { await removeFromCart(${item.productId}, ${item.id}); await reloadBoq(); await loadSummary(); buildCategoryNav(); })()"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
                     </td>`;
 
                 row.innerHTML = `
                     <td>${sno}</td>
-                    <td style="font-weight:500;color:var(--text-primary);min-width:160px">${item.name}${subcatCell}</td>
+                    <td style="font-weight:500;color:var(--text-primary);min-width:160px">${escapeHtml(item.name)}${subcatCell}</td>
                     ${assignCell}
-                    <td>${item.unit || '—'}</td>
+                    <td>${escapeHtml(item.unit || '—')}</td>
                     ${qtyCell}
                     ${rateSupplyCell}
                     ${rateInstallCell}
@@ -818,17 +796,17 @@ async function getGroups() {
                     let subRow = document.createElement('tr');
                     subRow.innerHTML = readOnly ? `
                         <td style="color:var(--text-muted);font-size:12px;padding-left:20px">${letters[si]}</td>
-                        <td colspan="10">${sub.text || ''}</td>
+                        <td colspan="10">${escapeHtml(sub.text || '')}</td>
                         <td></td>
                     ` : `
                         <td style="color:var(--text-muted);font-size:12px;padding-left:20px">${letters[si]}</td>
                         <td colspan="10">
-                            <input type="text" value="${sub.text || ''}" placeholder="Sub-item description..."
+                            <input type="text" value="${escapeHtml(sub.text || '')}" placeholder="Sub-item description..."
                                 style="width:100%;padding:3px 6px;border:none;border-bottom:1px solid var(--border);font-family:inherit;font-size:13px;color:var(--text-secondary);background:transparent;outline:none"
                                 onchange="(async()=>{await updateSubItem(${item.productId}, '${encodeURIComponent(category)}', ${si}, this.value);})()">
                         </td>
                         <td>
-                            <button class="hover-danger" onclick="(async()=>{await removeSubItem(${item.productId}, '${encodeURIComponent(category)}', ${si}); await loadCategoryDetail('${category}');})()"
+                            <button class="hover-danger" onclick="(async()=>{await removeSubItem(${item.productId}, '${encodeURIComponent(category)}', ${si}); await reloadBoq();})()"
                                 style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
                         </td>
                     `;
@@ -839,7 +817,7 @@ async function getGroups() {
                     let addSubRow = document.createElement('tr');
                     addSubRow.innerHTML = `
                         <td colspan="12" style="padding:2px 8px">
-                            <button class="hover-accent" onclick="(async()=>{await addSubItem(${item.productId}, '${encodeURIComponent(category)}'); await loadCategoryDetail('${category}');})()"
+                            <button class="hover-accent" onclick="(async()=>{await addSubItem(${item.productId}, '${encodeURIComponent(category)}'); await reloadBoq();})()"
                                 style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:12px;font-family:inherit;padding:2px 4px">+ add note</button>
                         </td>
                     `;
@@ -851,7 +829,7 @@ async function getGroups() {
             subcatOrder.forEach(function(subcatKey) {
                 if (subcatKey !== '') {
                     let headingRow = document.createElement('tr');
-                    headingRow.innerHTML = `<td colspan="12" style="font-weight:700;font-size:13px;color:var(--text-primary);padding:10px 8px;border-top:2px solid var(--border)">${subcatKey}</td>`;
+                    headingRow.innerHTML = `<td colspan="12" style="font-weight:700;font-size:13px;color:var(--text-primary);padding:10px 8px;border-top:2px solid var(--border)">${escapeHtml(subcatKey)}</td>`;
                     if (!pageReadOnly) makeSubcatDropTarget(headingRow, subcatKey);
                     tbody.appendChild(headingRow);
                 } else if (hasSubheadings) {
@@ -907,22 +885,31 @@ async function getGroups() {
                 return;
             }
 
-            let batchId = category.replace(/\s+/g, '') + '-' + Date.now();
+            // URL-safe batch id: category names can contain "/", "&" and other characters
+            let batchId = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
             let requestedBy = sessionStorage.getItem('construct-user') || '';
 
+            let sent = [];
             for (let { item, edits } of staged) {
-                await authFetch(`${API}/api/boq/${item.id}/request-change`, {
-                    method: 'POST',
-                    headers: authHeaders(),
-                    body: JSON.stringify({ ...edits, requestedBy, batchId })
-                });
-                delete _financeEdits[item.id];
+                let ok = await saveRequest(`${API}/api/boq/${item.id}/request-change`, 'POST',
+                    { ...edits, requestedBy, batchId }, false);
+                if (ok) {
+                    sent.push(item);
+                    delete _financeEdits[item.id]; // only clear what the server accepted
+                }
             }
 
             invalidateCartCache();
-            let itemSummary = staged.map(s => s.item.name).join(', ');
-            logActivity('Change Requested', `${category}: ${staged.length} item${staged.length > 1 ? 's' : ''} (${itemSummary})`);
-            showToast(`Sent ${staged.length} change${staged.length > 1 ? 's' : ''} in ${category} for approval`, 'success');
+            if (sent.length) {
+                let itemSummary = sent.map(i => i.name).join(', ');
+                logActivity('Change Requested', `${category}: ${sent.length} item${sent.length > 1 ? 's' : ''} (${itemSummary})`);
+            }
+            let failed = staged.length - sent.length;
+            if (failed) {
+                showToast(`${failed} change${failed > 1 ? 's' : ''} didn't send. They're still here; try Send for approval again.`, 'error', 7000);
+            } else {
+                showToast(`Sent ${sent.length} change${sent.length > 1 ? 's' : ''} in ${category} for approval`, 'success');
+            }
             await loadCategoryDetail(category);
         }
 
@@ -932,7 +919,7 @@ async function getGroups() {
         function describePendingChange(item) {
             let parts = [];
             if (item.pendingQuantity !== null && item.pendingQuantity !== undefined) {
-                parts.push(`Qty ${item.quantity || 1} → ${item.pendingQuantity}`);
+                parts.push(`Qty ${qtyOf(item)} → ${item.pendingQuantity}`);
             }
             if (item.pendingUnitPrice !== null && item.pendingUnitPrice !== undefined) {
                 parts.push(`Supply ₹${formatNum(item.unitPrice)} → ₹${formatNum(item.pendingUnitPrice)}`);
@@ -943,18 +930,65 @@ async function getGroups() {
             return parts.join(', ');
         }
 
-        async function approveBOQChange(itemId, itemName, changeDescription) {
-            await authFetch(`${API}/api/boq/${itemId}/approve`, { method: 'POST', headers: authHeaders() });
+        // Approve or reject one FINANCE change from the BOQ table. Looks the item up by
+        // id so names with quotes or apostrophes can't break the button.
+        async function decideBOQChange(itemId, decision, btn) {
+            let cart = await getCart();
+            let item = cart.find(i => i.id === itemId);
+            if (!item) return;
+            let description = describePendingChange(item);
+            if (btn) btn.disabled = true;
+            let ok = await saveRequest(`${API}/api/boq/${itemId}/${decision}`, 'POST', undefined,
+                decision === 'approve' ? "Couldn't approve this change" : "Couldn't reject this change");
+            if (!ok) { if (btn) btn.disabled = false; return; }
             invalidateCartCache();
-            logActivity('Change Approved', `${itemName}${changeDescription ? ': ' + changeDescription : ''}`);
-            showToast('Change approved', 'success');
+            logActivity(decision === 'approve' ? 'Change Approved' : 'Change Rejected', `${item.name}${description ? ': ' + description : ''}`);
+            showToast(decision === 'approve' ? 'Change approved' : 'Change rejected', 'success');
+            await reloadBoq();
+            await loadSummary();
         }
 
-        async function rejectBOQChange(itemId, itemName, changeDescription) {
-            await authFetch(`${API}/api/boq/${itemId}/reject`, { method: 'POST', headers: authHeaders() });
-            invalidateCartCache();
-            logActivity('Change Rejected', `${itemName}${changeDescription ? ': ' + changeDescription : ''}`);
-            showToast('Change rejected', 'success');
+        // ===== Row edits (all look rows up by their own id) =====
+        let _currentCategory = null;
+
+        async function reloadBoq() {
+            if (_currentCategory !== null) await loadCategoryDetail(_currentCategory);
+        }
+
+        async function changeQty(itemId, value, input, previous) {
+            let newQty = parseAmount(value);
+            if (!(newQty >= 0)) {
+                showToast('Enter a quantity of 0 or more', 'error');
+                if (input) input.value = previous;
+                return;
+            }
+            let assignRes = await authFetch(`${API}/api/room-assignments/boq/${itemId}?projectId=${projectId}`);
+            let assignments = assignRes.ok ? await assignRes.json() : [];
+            let totalAssigned = assignments.reduce((s, a) => s + (a.quantity || 0), 0);
+            if (newQty < totalAssigned) {
+                let roomDetails = assignments.map(a => a.roomName + ' ' + a.quantity).join(', ');
+                showToast('Can’t go below ' + totalAssigned + ', that many are assigned to rooms (' + roomDetails + ')', 'error', 7000);
+                if (input) input.value = previous;
+                return;
+            }
+            await updateQuantity(itemId, newQty);
+            await reloadBoq();
+            await loadSummary();
+        }
+
+        async function saveRate(itemId, kind, value) {
+            if (kind === 'supply') await updatePrice(itemId, value);
+            else await updateInstallRate(itemId, value);
+            await reloadBoq();
+            await loadSummary();
+        }
+
+        // Typing an amount sets the rate: amount ÷ quantity
+        async function saveAmount(itemId, kind, value, qty) {
+            let amount = parseAmount(value);
+            if (!(qty > 0)) { showToast('Set a quantity before entering an amount', 'error'); await reloadBoq(); return; }
+            if (!(amount >= 0)) { showToast('Enter an amount of 0 or more', 'error'); await reloadBoq(); return; }
+            await saveRate(itemId, kind, amount / qty);
         }
 
         // ===== Vendor Shortlist =====
@@ -987,7 +1021,7 @@ async function getGroups() {
     
     if (hasImage) {
         imagePanel.style.display = 'block';
-        imagePanel.innerHTML = `<img src="${product.imageURL}" style="width:100%;height:100%;object-fit:contain;border-radius:8px">`;
+        imagePanel.innerHTML = `<img src="${escapeHtml(product.imageURL)}" style="width:100%;height:100%;object-fit:contain;border-radius:8px">`;
         detailsPanel.style.borderLeft = '1px solid var(--border)';
         detailsPanel.style.paddingLeft = '20px';
     } else {
@@ -1053,10 +1087,10 @@ async function getGroups() {
         row.innerHTML = `
             <td style="font-weight:500;color:var(--text-primary)">
                 ${vendor.supplierName}
-                ${vendor.category ? `<span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 6px;border-radius:4px;margin-left:6px;font-weight:500">${vendor.category}</span>` : ''}
+                ${vendor.category ? `<span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 6px;border-radius:4px;margin-left:6px;font-weight:500">${escapeHtml(vendor.category)}</span>` : ''}
             </td>
-            <td><span style="font-size:12px;font-weight:600;color:${statusColors[vendor.status]};background:${statusColors[vendor.status]}18;padding:3px 8px;border-radius:4px">${vendor.status}</span></td>
-            <td style="color:var(--text-secondary)">${vendor.notes || '—'}</td>
+            <td><span style="font-size:12px;font-weight:600;color:${statusColors[vendor.status]};background:${statusColors[vendor.status]}18;padding:3px 8px;border-radius:4px">${escapeHtml(vendor.status)}</span></td>
+            <td style="color:var(--text-secondary)">${escapeHtml(vendor.notes || '—')}</td>
             <td><button class="hover-danger icon-btn" onclick="removeVendor(${vendor.id})" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></td>
         `;
         tbody.appendChild(row);
@@ -1073,7 +1107,7 @@ async function openAssignModal(boqItemId, productName) {
     // Get the BOQ item to know total quantity
     let cart = await getCart();
     let boqItem = cart.find(i => i.id === boqItemId);
-    let totalQty = boqItem ? (boqItem.quantity || 1) : 1;
+    let totalQty = boqItem ? qtyOf(boqItem) : 1;
     
     // Get existing assignments
     let assignRes = await authFetch(`${API}/api/room-assignments/boq/${boqItemId}?projectId=${projectId}`);
@@ -1110,17 +1144,17 @@ async function openAssignModal(boqItemId, productName) {
         let item = document.createElement('div');
         item.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px';
         item.innerHTML = `
-            <input type="checkbox" data-room-id="${room.id}" data-room-name=${room.name}" ${checked ? 'checked' : ''}
+            <input type="checkbox" data-room-id="${room.id}" data-room-name="${escapeHtml(room.name)}" ${checked ? 'checked' : ''}
                 style="width:16px;height:16px;accent-color:var(--accent)"
                 onchange="toggleRoomQtyInput(this, ${room.id})">
-            <span style="font-size:13px;color:var(--text-primary);flex:1">${room.name}</span>
-            <span style="font-size:12px;color:var(--text-muted)">${room.roomType || ''}</span>
+            <span style="font-size:13px;color:var(--text-primary);flex:1">${escapeHtml(room.name)}</span>
+            <span style="font-size:12px;color:var(--text-muted)">${escapeHtml(room.roomType || '')}</span>
             <div id="qty-input-${room.id}" style="display:${checked ? 'flex' : 'none'};align-items:center;gap:6px">
-                <input type="number" value="${assignedQty || 1}" min="1" max="${totalQty}"
+                <input type="number" step="any" value="${assignedQty || 1}" min="0" max="${totalQty}"
                     data-room-id="${room.id}"
                     style="width:55px;padding:4px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:13px;text-align:center"
                     onchange="updateAssignTotal()">
-                <span style="font-size:12px;color:var(--text-muted)">${boqItem ? boqItem.unit || '' : ''}</span>
+                <span style="font-size:12px;color:var(--text-muted)">${escapeHtml(boqItem ? boqItem.unit || '' : '')}</span>
             </div>
         `;
         checklist.appendChild(item);
@@ -1138,7 +1172,7 @@ document.getElementById('assign-confirm').addEventListener('click', async functi
     let boqItem = cart.find(i => i.id === _assigningBoqItemId);
     let unitPrice = boqItem ? (boqItem.unitPrice || 0) : 0;
 
-    let totalQty = boqItem ? (boqItem.quantity || 1) : 1;
+    let totalQty = boqItem ? qtyOf(boqItem) : 1;
     
     // Calculate total being assigned
     let checkboxes = document.querySelectorAll('#assign-room-checklist input[type="checkbox"]:checked');
@@ -1149,7 +1183,8 @@ document.getElementById('assign-confirm').addEventListener('click', async functi
     let roomId = cb.dataset.roomId;
     let roomName = cb.dataset.roomName;  // read from data attribute
     let qtyInput = document.querySelector(`#qty-input-${roomId} input[type="number"]`);
-    let qty = parseInt(qtyInput?.value) || 1;
+    let qty = parseAmount(qtyInput?.value);
+    if (!(qty > 0)) qty = 1;
     assignedTotal += qty;
     assignments.push({ roomId: parseInt(roomId), roomName: roomName, quantity: qty });
 });
@@ -1160,28 +1195,25 @@ document.getElementById('assign-confirm').addEventListener('click', async functi
     }
     
     // Delete existing and recreate
-    await authFetch(`${API}/api/room-assignments/boq/${_assigningBoqItemId}?projectId=${projectId}`, {
-        method: 'DELETE'
-    });
+    if (!(await saveRequest(`${API}/api/room-assignments/boq/${_assigningBoqItemId}?projectId=${projectId}`, 'DELETE', undefined, "Couldn't update the room assignments"))) return;
     
+    let failed = 0;
     for (let a of assignments) {
-        await authFetch(`${API}/api/room-assignments`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                projectId: parseInt(projectId),
-                boqItemId: parseInt(_assigningBoqItemId),
-                roomId: a.roomId,
-                roomName: a.roomName,
-                quantity: a.quantity,
-                productName: _assigningProductName,
-                price: unitPrice 
-            })
-        });
+        let ok = await saveRequest(`${API}/api/room-assignments`, 'POST', {
+            projectId: parseInt(projectId),
+            boqItemId: parseInt(_assigningBoqItemId),
+            roomId: a.roomId,
+            roomName: a.roomName,
+            quantity: a.quantity,
+            productName: _assigningProductName,
+            price: unitPrice
+        }, `Couldn't assign to ${a.roomName}`);
+        if (!ok) failed++;
     }
     
     document.getElementById('assign-modal').classList.remove('open');
-    showToast('Assignments saved', 'success');
+    if (failed) showToast(`${failed} room assignment${failed > 1 ? 's' : ''} didn't save. Open Assign again to check.`, 'error', 6000);
+    else showToast('Assignments saved', 'success');
 });
 
 function toggleRoomQtyInput(checkbox, roomId) {
@@ -1193,14 +1225,14 @@ function toggleRoomQtyInput(checkbox, roomId) {
 async function updateAssignTotal() {
     let cart = await getCart();
     let boqItem = cart.find(i => i.id === _assigningBoqItemId);
-    let totalQty = boqItem ? (boqItem.quantity || 1) : 1;
+    let totalQty = boqItem ? qtyOf(boqItem) : 1;
     
     let checkboxes = document.querySelectorAll('#assign-room-checklist input[type="checkbox"]:checked');
     let assignedTotal = 0;
     checkboxes.forEach(cb => {
         let roomId = cb.dataset.roomId;
         let qtyInput = document.querySelector(`#qty-input-${roomId} input[type="number"]`);
-        if (qtyInput) assignedTotal += parseInt(qtyInput.value) || 0;
+        if (qtyInput) assignedTotal += parseAmount(qtyInput.value) || 0;
     });
     
     let remaining = totalQty - assignedTotal;
@@ -1240,7 +1272,7 @@ function openProductDetail(product) {
     
     if (hasImage) {
         imagePanel.style.display = 'block';
-        imagePanel.innerHTML = `<img src="${product.imageURL}" style="width:100%;height:100%;object-fit:contain;border-radius:8px">`;
+        imagePanel.innerHTML = `<img src="${escapeHtml(product.imageURL)}" style="width:100%;height:100%;object-fit:contain;border-radius:8px">`;
         detailsPanel.style.borderLeft = '1px solid var(--border)';
         detailsPanel.style.paddingLeft = '20px';
     } else {
@@ -1364,7 +1396,7 @@ function showBOQMappingModal(headers, rows) {
         if (!select) return;
         select.innerHTML = '<option value="">— Skip —</option>';
         headers.forEach(function(header) {
-            select.innerHTML += `<option value="${header}">${header}</option>`;
+            select.innerHTML += `<option value="${escapeHtml(header)}">${escapeHtml(header)}</option>`;
         });
     });
     
@@ -1392,12 +1424,12 @@ function showBOQMappingModal(headers, rows) {
 
 async function confirmImport() {
     console.trace('confirmImport called');
-    if (window._importRunning) { console.log('BLOCKED duplicate call'); return; }
+    if (window._importRunning) return;
     window._importRunning = true;
-    setTimeout(() => window._importRunning = false, 5000);
+    try {
     
     let projectId = getProjectId();
-    let imported = 0;
+    let imported = 0, failedRows = 0;
     
     let getVal = (id) => {
         let el = document.getElementById(id);
@@ -1419,26 +1451,26 @@ async function confirmImport() {
         category: _importCategory,
         subcategory: sanitize(row[getVal('boq-map-subcategory')]) || sanitize(document.getElementById('boq-import-subcategory-override')?.value),
         unit: sanitize(row[getVal('boq-map-unit')]),
-        unitPrice: parseFloat(row[getVal('boq-map-supply-rate')]) || 0,
-        quantity: parseInt(row[getVal('boq-map-quantity')]) || 1,
-        installRate: parseFloat(row[getVal('boq-map-install-rate')]) || 0,
+        unitPrice: parseAmount(row[getVal('boq-map-supply-rate')]) || 0,
+        quantity: (q => isNaN(q) ? 1 : q)(parseAmount(row[getVal('boq-map-quantity')])),
+        installRate: parseAmount(row[getVal('boq-map-install-rate')]) || 0,
         remarks: sanitize(row[getVal('boq-map-remarks')]),
         roomId: null
     };
     
-    await authFetch(`${API}/api/boq`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(item)
-    });
-    imported++;
+    let ok = await saveRequest(`${API}/api/boq`, 'POST', item, false);
+    if (ok) imported++; else failedRows++;
 }
     
     invalidateCartCache();
     document.getElementById('boq-import-inline').style.display = 'none';
     await loadCategoryDetail(_importCategory);
     await loadSummary();
-    showToast(`${imported} items imported successfully`, 'success');
+    if (failedRows) showToast(`Imported ${imported} rows; ${failedRows} didn't save. Check the BOQ before importing again.`, 'error', 7000);
+    else showToast(`${imported} items imported`, 'success');
+    } finally {
+        window._importRunning = false;
+    }
 }
 
 
@@ -1572,7 +1604,7 @@ async function confirmImport() {
             ws.getCell(r, 2).value = item.name;
             ws.getCell(r, 3).value = '';
             ws.getCell(r, 4).value = item.unit || '';
-            ws.getCell(r, 5).value = item.quantity || 1;
+            ws.getCell(r, 5).value = qtyOf(item);
             ws.getCell(r, 6).value = combinedRate;
             ws.getCell(r, 6).numFmt = xlMoneyFmt;
             ws.getCell(r, 7).value = { formula: `E${r}*F${r}` };

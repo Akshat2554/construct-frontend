@@ -75,10 +75,10 @@
                     </label>
                 </div>
                 <label class="field"><span class="field-label">Budget</span>
-                    <span class="input-affix"><span class="affix-left">₹</span><input type="number" id="proj-budget" inputmode="decimal" placeholder="0" style="padding-left:26px;width:100%"></span>
+                    <span class="input-affix"><span class="affix-left">₹</span><input type="number" step="any" id="proj-budget" inputmode="decimal" placeholder="0" style="padding-left:26px;width:100%"></span>
                 </label>
                 <label class="field"><span class="field-label">Area</span>
-                    <span class="input-affix"><input type="number" id="proj-sft" inputmode="decimal" placeholder="0" style="padding-right:44px;width:100%"><span class="affix-right">sqft</span></span>
+                    <span class="input-affix"><input type="number" step="any" id="proj-sft" inputmode="decimal" placeholder="0" style="padding-right:44px;width:100%"><span class="affix-right">sqft</span></span>
                 </label>
                 <label class="field"><span class="field-label">Start date</span><input type="date" id="proj-startDate"></label>
                 <label class="field"><span class="field-label">End date</span><input type="date" id="proj-endDate"></label>
@@ -215,14 +215,12 @@
 }
 
         function selectProject(id, name) {
-            localStorage.setItem('selectedProjectId', id);
-            localStorage.setItem('selectedProjectName', name);
+            setSelectedProject(id, name);
             window.location.href = 'project-detail.html';
         }
 
         function viewBOQ(id, name) {
-            localStorage.setItem('selectedProjectId', id);
-            localStorage.setItem('selectedProjectName', name);
+            setSelectedProject(id, name);
             window.location.href = 'boq-detail.html';
         }
 
@@ -244,9 +242,9 @@
 
             listEl.innerHTML = users.map(u => `
                 <label class="checkbox-item" style="cursor:pointer">
-                    <input type="checkbox" data-username="${u.username}" ${assigned.has(u.username) ? 'checked' : ''}
+                    <input type="checkbox" data-username="${escapeHtml(u.username)}" ${assigned.has(u.username) ? 'checked' : ''}
                         onchange="toggleAccess(${projectId}, '${u.username}', this.checked)">
-                    <span>${u.username} <span style="color:var(--text-muted);font-size:12px">(${u.role})</span></span>
+                    <span>${escapeHtml(u.username)} <span style="color:var(--text-muted);font-size:12px">(${u.role})</span></span>
                 </label>
             `).join('') || '<p style="color:var(--text-muted);font-size:13px">No other users yet.</p>';
         }
@@ -360,9 +358,8 @@ let squareFootage = document.getElementById('proj-sft').value;
                 await authFetch('https://construct-backend-production.up.railway.app/api/projects/' + editingId, {
                     method: 'DELETE'
                 });
-                if (localStorage.getItem('selectedProjectId') == editingId) {
-                    localStorage.removeItem('selectedProjectId');
-                    localStorage.removeItem('selectedProjectName');
+                if (getProjectId() == editingId) {
+                    clearSelectedProject();
                 }
                 modal.classList.remove('open');
                 editingId = null;
