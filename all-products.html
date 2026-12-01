@@ -4,12 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>All products — Construct</title>
-        <link rel="stylesheet" href="styles.css?v=3">
+        <link rel="stylesheet" href="styles.css?v=4">
         <script src="auth.js?v=3"></script>
         <script src="toast.js?v=3"></script>
         <script src="ui.js?v=3"></script>
         <script src="api.js?v=3"></script>
-        <script src = "cart.js"></script>
+        <script src="cart.js?v=4"></script>
 
     </head>
     <body>
@@ -238,7 +238,7 @@ function buildCartControl(productId, qty) {
                 <div style="display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;overflow:hidden">
                     <button class="hover-bg" onclick="handleDecrease(${productId})"
                         style="width:22px;height:22px;border:none;background:transparent;color:var(--text-secondary);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">−</button>
-                    <input type="number" step="any" value="${qty}" min="1"
+                    <input type="number" step="any" value="${qty}" min="0" inputmode="decimal"
                         style="width:32px;height:22px;border:none;text-align:center;font-family:inherit;font-size:12px;font-weight:600;color:var(--text-primary);background:transparent;outline:none;-moz-appearance:textfield;appearance:textfield"
                         onchange="handleQtyInput(${productId}, this.value)"
                         onclick="event.stopPropagation()">
@@ -296,8 +296,8 @@ async function handleDecrease(productId) {
 }
 
 async function handleQtyInput(productId, value) {
-    let qty = parseInt(value);
-    if (isNaN(qty) || qty < 1) return;
+    let qty = parseAmount(value);
+    if (!(qty > 0)) return;
     if (!_cartCache) _cartCache = await getCart();
     let item = _cartCache.find(i => i.productId === productId);
     if (item) {

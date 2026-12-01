@@ -121,20 +121,35 @@ async function loadApprovalsByProject(options = {}) {
 }
 
 // Approve or reject one group. Returns true only if every request succeeded.
+// Whatever did go through is always logged (that log is FINANCE's only record
+// of the decision), and a failed log write is reported instead of lost silently.
 async function decideApprovalGroup(group, verb) {
-    let results;
+    let decided;
     if (group.batchId) {
-        results = [await saveRequest(`${API}/api/boq/batch/${encodeURIComponent(group.batchId)}/${verb}`, 'POST', undefined, false)];
+        let ok = await saveRequest(`${API}/api/boq/batch/${encodeURIComponent(group.batchId)}/${verb}`, 'POST', undefined, false);
+        decided = ok ? group.items : [];
     } else {
-        results = await Promise.all(group.items.map(i => saveRequest(`${API}/api/boq/${i.id}/${verb}`, 'POST', undefined, false)));
+        // Requests sent before batching: one call per row, so some can succeed and others fail
+        let results = await Promise.all(group.items.map(i => saveRequest(`${API}/api/boq/${i.id}/${verb}`, 'POST', undefined, false)));
+        decided = group.items.filter((_, idx) => results[idx]);
     }
-    if (results.some(r => !r)) {
-        showToast(`Couldn't ${verb} every change in this group. Reload and try again.`, 'error', 6000);
+
+    if (decided.length) {
+        let logged = await logActivity(verb === 'approve' ? 'Change Approved' : 'Change Rejected',
+            approvalLogDetails(group.category, describeApprovalGroup({ ...group, items: decided }), group.requestedBy),
+            group.projectId);
+        if (!logged) {
+            showToast(`The change was ${verb === 'approve' ? 'approved' : 'rejected'}, but it couldn't be added to the activity log, so ${group.requestedBy || 'the requester'} won't see it in their history.`, 'warning', 8000);
+        }
+    }
+
+    if (decided.length < group.items.length) {
+        let left = group.items.length - decided.length;
+        showToast(decided.length
+            ? `${decided.length} of ${group.items.length} changes were ${verb === 'approve' ? 'approved' : 'rejected'}; ${left} didn't go through. Reload and try again.`
+            : `Couldn't ${verb} this request. Reload and try again.`, 'error', 7000);
         return false;
     }
-    logActivity(verb === 'approve' ? 'Change Approved' : 'Change Rejected',
-        approvalLogDetails(group.category, describeApprovalGroup(group), group.requestedBy),
-        group.projectId);
     return true;
 }
 

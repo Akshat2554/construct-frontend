@@ -4,14 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Projects — Construct</title>
-    <link rel="stylesheet" href="styles.css?v=3">
+    <link rel="stylesheet" href="styles.css?v=4">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
     <script src="auth.js?v=3"></script>
     <script src="toast.js?v=3"></script>
     <script src="ui.js?v=3"></script>
     <script src="api.js?v=3"></script>
-    <script src="cart.js?v=3"></script>
+    <script src="cart.js?v=4"></script>
 
 </head>
 <body>
@@ -123,8 +123,16 @@
         };
 
         async function loadProjects() {
-    let response = await authFetch('https://construct-backend-production.up.railway.app/api/projects');
-    let projects = await response.json();
+    let container = document.getElementById('projects-container');
+    let projects;
+    try {
+        let response = await authFetch('https://construct-backend-production.up.railway.app/api/projects');
+        if (!response.ok) throw new Error(response.status);
+        projects = await response.json();
+    } catch (e) {
+        container.innerHTML = `<div class="empty-state card"><strong>Couldn't load projects</strong>Check your connection, then <a href="#" onclick="loadProjects();return false">try again</a>.</div>`;
+        return;
+    }
     
     // Filter and sort first
     let statusFilter = document.getElementById('filter-status').value;
@@ -138,7 +146,6 @@
     if (sortValue === 'name') projects.sort((a, b) => a.name.localeCompare(b.name));
     if (sortValue === 'budget-high') projects.sort((a, b) => (b.budget || 0) - (a.budget || 0));
 
-    let container = document.getElementById('projects-container');
     container.innerHTML = '';
 
     if (projects.length === 0) {
@@ -150,24 +157,24 @@
         return;
     }
 
-    // Fetch all data in parallel for all projects
+    // Fetch all data in parallel for all projects. One project failing shouldn't
+    // stop the rest from showing: its progress is just left out.
+    let getList = url => authFetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
     let [allBoqResults, allConfirmedResults] = await Promise.all([
-        Promise.all(projects.map(p => 
-            authFetch(`https://construct-backend-production.up.railway.app/api/boq/${p.id}`).then(r => r.json())
-        )),
-        Promise.all(projects.map(p => 
-            authFetch(`https://construct-backend-production.up.railway.app/api/confirmed-categories/${p.id}`).then(r => r.json())
-        ))
+        Promise.all(projects.map(p => getList(`https://construct-backend-production.up.railway.app/api/boq/${p.id}`))),
+        Promise.all(projects.map(p => getList(`https://construct-backend-production.up.railway.app/api/confirmed-categories/${p.id}`)))
     ]);
 
     projects.forEach(function(project, index) {
         let boqItems = allBoqResults[index];
         let confirmedItems = allConfirmedResults[index];
         
+        let progressUnknown = !Array.isArray(boqItems) || !Array.isArray(confirmedItems);
         let groups = {};
-        boqItems.forEach(item => { let k = item.category || 'Other'; if (!groups[k]) groups[k] = true; });
+        (boqItems || []).forEach(item => { let k = item.category || 'Other'; if (!groups[k]) groups[k] = true; });
         let totalCats = Object.keys(groups).length;
-        let confirmedCatsCount = confirmedItems.length;
+        // Only count confirmations for categories still in the BOQ, so it never passes 100%
+        let confirmedCatsCount = (confirmedItems || []).filter(c => groups[c.categoryName]).length;
         let progress = totalCats > 0 ? Math.round((confirmedCatsCount / totalCats) * 100) : 0;
 
         // render card
@@ -199,7 +206,7 @@
             ${totalCats > 0 ? `
             <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="${totalCats}" aria-valuenow="${confirmedCatsCount}" aria-label="BOQ categories confirmed"><div style="width:${progress}%"></div></div>
             <span class="text-12 text-secondary tnum">${confirmedCatsCount} of ${totalCats} categories confirmed</span>
-            ` : `<span class="text-12 text-muted">No BOQ items yet</span>`}
+            ` : `<span class="text-12 text-muted">${progressUnknown ? "Couldn't load BOQ progress" : 'No BOQ items yet'}</span>`}
         </div>
     </div>
 

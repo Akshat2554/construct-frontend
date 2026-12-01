@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BOQ — Construct</title>
-    <link rel="stylesheet" href="styles.css?v=3">
+    <link rel="stylesheet" href="styles.css?v=4">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -12,7 +12,8 @@
     <script src="toast.js?v=3"></script>
     <script src="ui.js?v=3"></script>
     <script src="api.js?v=3"></script>
-    <script src="cart.js?v=3"></script>
+    <script src="cart.js?v=4"></script>
+    <script src="approvals-data.js?v=4"></script>
     <style>
         body.visualizer-mode .cost-col { display: none !important; }
     </style>
@@ -50,6 +51,7 @@
                 </div>
                 <div class="row boq-actions">
                 <button id="confirm-btn-category" class="btn btn-primary" style="display:none">Confirm BOQ</button>
+                <button id="discard-edits-btn" class="btn" style="display:none">Discard changes</button>
                 <button id="send-approval-btn" class="btn btn-primary" style="display:none;background:var(--warning);border-color:var(--warning)">Send for Approval</button>
                 <button id="boq-import-btn" class="btn btn-secondary" style="display:none">
     <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg> Import
@@ -286,7 +288,17 @@
         let currentView = 'summary';
         // FINANCE-only: edits staged locally, not yet sent for approval.
         // { [itemId]: { unitPrice?, quantity?, installRate? } }
-        let _financeEdits = {};
+        // Kept in localStorage (per project and user) so leaving the page doesn't lose them.
+        const _financeEditsKey = 'finance-edits-' + projectId + '-' + (sessionStorage.getItem('construct-user') || '');
+        let _financeEdits = (() => {
+            try { return JSON.parse(localStorage.getItem(_financeEditsKey)) || {}; } catch (e) { return {}; }
+        })();
+        function saveFinanceEdits() {
+            try {
+                if (Object.keys(_financeEdits).length) localStorage.setItem(_financeEditsKey, JSON.stringify(_financeEdits));
+                else localStorage.removeItem(_financeEditsKey);
+            } catch (e) { /* storage full or blocked: edits stay in memory */ }
+        }
         let boqOpen = false;
 
         // ===== Helpers =====
@@ -354,6 +366,7 @@
     document.getElementById('view-vendors-used').style.display = 'none';
     document.getElementById('confirm-btn-category').style.display = 'none';
     document.getElementById('send-approval-btn').style.display = 'none';
+    document.getElementById('discard-edits-btn').style.display = 'none';
     document.getElementById('boq-import-btn').style.display = 'none';
 }
 
@@ -384,6 +397,10 @@ document.getElementById('boq-import-btn').onclick = function() {
 }
 document.getElementById('send-approval-btn').onclick = function() {
     sendCategoryForApproval(category);
+};
+document.getElementById('discard-edits-btn').style.display = isFinance() ? 'inline-flex' : 'none';
+document.getElementById('discard-edits-btn').onclick = function() {
+    discardCategoryEdits(category);
 };
             document.getElementById('view-label').textContent = category;
 let confirmed = await isConfirmed(category);
@@ -509,6 +526,16 @@ async function getGroups() {
             let grandSupply = 0, grandInstall = 0, grandTotal = 0;
             let sno = 1;
 
+            // FINANCE: forget unsent edits for rows that were deleted since, and
+            // flag categories that still have edits waiting to be sent.
+            // (only when the BOQ really loaded: a failed load comes back empty)
+            if (isFinance() && _cartCache !== null) {
+                let liveIds = new Set(Object.values(groups).flat().map(i => String(i.id)));
+                Object.keys(_financeEdits).forEach(id => { if (!liveIds.has(String(id))) delete _financeEdits[id]; });
+                saveFinanceEdits();
+            }
+            let unsentIn = items => isFinance() ? items.filter(i => _financeEdits[i.id] && Object.keys(_financeEdits[i.id]).length).length : 0;
+
             Object.keys(groups).forEach(function(category) {
     let items = groups[category];
     let supTotal = items.reduce((s, i) => s + lineAmount(i.unitPrice, qtyOf(i)), 0);
@@ -522,7 +549,7 @@ async function getGroups() {
     row.style.cursor = 'pointer';
     row.innerHTML = `
         <td>${sno++}</td>
-        <td style="font-weight:500;color:var(--text-primary)">${escapeHtml(category)}</td>
+        <td style="font-weight:500;color:var(--text-primary)">${escapeHtml(category)}${unsentIn(items) ? ` <span class="badge badge-info" title="Edited here but not sent for approval yet">${unsentIn(items)} unsent</span>` : ''}</td>
         <td class="cost-col num" style="font-weight:600;color:var(--accent)">₹${formatNum(total)}</td>
         <td>
             <input type="text" value="${escapeHtml(categoryNotes[encodeURIComponent(category)] || '')}" 
@@ -788,8 +815,9 @@ async function getGroups() {
                 tbody.appendChild(row);
 
                 // Sub-items
+                let subKey = subItemKey(item);
                 let subItems = allSubItems.filter(s =>
-                    s.productId === item.productId &&
+                    s.productId === subKey &&
                     s.category === category
                 );
                 subItems.forEach(function(sub, si) {
@@ -803,10 +831,11 @@ async function getGroups() {
                         <td colspan="10">
                             <input type="text" value="${escapeHtml(sub.text || '')}" placeholder="Sub-item description..."
                                 style="width:100%;padding:3px 6px;border:none;border-bottom:1px solid var(--border);font-family:inherit;font-size:13px;color:var(--text-secondary);background:transparent;outline:none"
-                                onchange="(async()=>{await updateSubItem(${item.productId}, '${encodeURIComponent(category)}', ${si}, this.value);})()">
+                                data-sub="${escapeHtml(JSON.stringify(sub))}"
+                                onchange="updateSubItem(JSON.parse(this.dataset.sub), this.value)">
                         </td>
                         <td>
-                            <button class="hover-danger" onclick="(async()=>{await removeSubItem(${item.productId}, '${encodeURIComponent(category)}', ${si}); await reloadBoq();})()"
+                            <button class="hover-danger" onclick="(async()=>{await removeSubItem(${sub.id}); await reloadBoq();})()"
                                 style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px" aria-label="Remove"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
                         </td>
                     `;
@@ -817,7 +846,7 @@ async function getGroups() {
                     let addSubRow = document.createElement('tr');
                     addSubRow.innerHTML = `
                         <td colspan="12" style="padding:2px 8px">
-                            <button class="hover-accent" onclick="(async()=>{await addSubItem(${item.productId}, '${encodeURIComponent(category)}'); await reloadBoq();})()"
+                            <button class="hover-accent" onclick="(async()=>{await addSubItem(${subKey}, '${encodeURIComponent(category)}'); await reloadBoq();})()"
                                 style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:12px;font-family:inherit;padding:2px 4px">+ add note</button>
                         </td>
                     `;
@@ -863,11 +892,26 @@ async function getGroups() {
 
         // ===== Approval workflow (FINANCE change requests) =====
 
-        // Stages a single field edit in memory only — nothing is sent to the
+        // Stages a single field edit locally — nothing is sent to the
         // server until sendCategoryForApproval() is called for that category.
         function stageFinanceEdit(itemId, field, value) {
             if (!_financeEdits[itemId]) _financeEdits[itemId] = {};
-            _financeEdits[itemId][field] = value;
+            // A blank or unreadable entry undoes the edit instead of staging NaN
+            if (typeof value !== 'number' || !isFinite(value) || value < 0) delete _financeEdits[itemId][field];
+            else _financeEdits[itemId][field] = value;
+            if (!Object.keys(_financeEdits[itemId]).length) delete _financeEdits[itemId];
+            saveFinanceEdits();
+        }
+
+        // Throws away this category's unsent edits (they otherwise stay until sent).
+        async function discardCategoryEdits(category) {
+            let cart = await getCart();
+            let ids = cart.filter(i => (i.category || 'Other') === category && _financeEdits[i.id]).map(i => i.id);
+            if (!ids.length) { showToast('No unsent changes in this category', 'info'); return; }
+            if (!await uiConfirm(`Discard ${ids.length} unsent change${ids.length > 1 ? 's' : ''} in ${category}?`, { confirmLabel: 'Discard', danger: true })) return;
+            ids.forEach(id => delete _financeEdits[id]);
+            saveFinanceEdits();
+            await loadCategoryDetail(category);
         }
 
         // Sends every staged edit belonging to items in this category as one batch.
@@ -899,6 +943,7 @@ async function getGroups() {
                 }
             }
 
+            saveFinanceEdits();
             invalidateCartCache();
             if (sent.length) {
                 let itemSummary = sent.map(i => i.name).join(', ');
@@ -942,9 +987,10 @@ async function getGroups() {
                 decision === 'approve' ? "Couldn't approve this change" : "Couldn't reject this change");
             if (!ok) { if (btn) btn.disabled = false; return; }
             invalidateCartCache();
-            logActivity(decision === 'approve' ? 'Change Approved' : 'Change Rejected',
-                `${item.category || 'Other'}: ${item.name}${description ? ' (' + description + ')' : ''}${item.requestedBy ? ' · requested by ' + item.requestedBy : ''}`);
-            showToast(decision === 'approve' ? 'Change approved' : 'Change rejected', 'success');
+            let logged = await logActivity(decision === 'approve' ? 'Change Approved' : 'Change Rejected',
+                approvalLogDetails(item.category || 'Other', `${item.name}${description ? ' (' + description + ')' : ''}`, item.requestedBy));
+            if (logged) showToast(decision === 'approve' ? 'Change approved' : 'Change rejected', 'success');
+            else showToast(`Change ${decision === 'approve' ? 'approved' : 'rejected'}, but it couldn't be added to the activity log, so the requester won't see it in their history.`, 'warning', 8000);
             await reloadBoq();
             await loadSummary();
         }
@@ -1371,15 +1417,16 @@ function handleBOQImportFile(input) {
         if (processed) return;
         processed = true;
         
-        let data = new Uint8Array(e.target.result);
-        let workbook = XLSX.read(data, { type: 'array' });
+        let workbook;
+        try { workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array' }); }
+        catch (err) { showToast("Couldn't read that file. Save it as .xlsx or .csv and try again.", 'error'); return; }
         let sheet = workbook.Sheets[workbook.SheetNames[0]];
-        let rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-        
-        if (rows.length === 0) { showToast('That file has no rows to import', 'error'); return; }
-        
-        _importHeaders = Object.keys(rows[0]);
-        _importRows = rows;
+        let table = readImportTable(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: false }));
+
+        if (!table || table.rows.length === 0) { showToast('That file has no rows to import', 'error'); return; }
+
+        _importHeaders = table.headers;
+        _importRows = table.rows;
         
         showBOQMappingModal(_importHeaders, _importRows);
     };
@@ -1401,30 +1448,116 @@ function showBOQMappingModal(headers, rows) {
         });
     });
     
-    // Auto-detect
-    let autoMatch = {
-        'boq-map-description': ['description', 'desc', 'item', 'name', 'specification'],
-        'boq-map-subcategory': ['subcategory', 'sub category', 'sub-category', 'section', 'heading', 'sub head'],
-        'boq-map-unit': ['unit', 'uom'],
-        'boq-map-quantity': ['quantity', 'qty'],
-        'boq-map-supply-rate': ['rate', 'supply rate', 'unit rate', 'order rate', 'price'],
-        'boq-map-install-rate': ['install', 'installation'],
-        'boq-map-remarks': ['remarks', 'notes']
-    };
-    
-    Object.keys(autoMatch).forEach(function(selectId) {
+    // Auto-detect: each column goes to at most one field, best match first
+    let guesses = guessImportColumns(headers);
+    Object.keys(guesses).forEach(function(selectId) {
         let select = document.getElementById(selectId);
-        if (!select) return;
-        headers.forEach(function(header) {
-            if (autoMatch[selectId].some(m => header.toLowerCase().includes(m))) {
-                select.value = header;
-            }
-        });
+        if (select) select.value = guesses[selectId];
     });
 }
 
+// ----- Import column detection -----
+// Normalised header text: "Supply Rate (₹)" -> "supply rate"
+function normHeader(h) {
+    return String(h || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// For each field: names that match exactly, words that count when contained,
+// and words that rule a column out ("Unit Rate" is not the Unit column).
+const IMPORT_FIELDS = {
+    'boq-map-description': {
+        exact: ['description', 'item description', 'description of item', 'description of work', 'particulars', 'specification', 'item', 'item name', 'name', 'product', 'product name'],
+        contains: ['description', 'desc', 'particular', 'specification', 'item name', 'product'],
+        exclude: ['no', 'code', 'sr', 'sl', 's no', 'number', 'ref', 'id', 'rate', 'amount', 'qty', 'quantity', 'unit']
+    },
+    'boq-map-subcategory': {
+        exact: ['subcategory', 'sub category', 'section', 'heading', 'sub head', 'subhead', 'group'],
+        contains: ['subcategory', 'sub category', 'sub head', 'section', 'heading'],
+        exclude: ['rate', 'amount', 'qty']
+    },
+    'boq-map-unit': {
+        exact: ['unit', 'units', 'uom', 'u o m', 'unit of measurement', 'unit of measure'],
+        contains: ['uom', 'unit of measure'],
+        exclude: ['rate', 'price', 'cost', 'amount', 'total', 'value']
+    },
+    'boq-map-quantity': {
+        exact: ['quantity', 'qty', 'qnty', 'quantities', 'nos'],
+        contains: ['quantity', 'qty', 'qnty'],
+        exclude: ['rate', 'price', 'amount', 'total', 'value']
+    },
+    'boq-map-supply-rate': {
+        exact: ['rate', 'supply rate', 'unit rate', 'unit price', 'price', 'supply', 'material rate', 'basic rate', 'order rate', 'rate per unit'],
+        contains: ['supply', 'material', 'rate', 'price'],
+        exclude: ['install', 'installation', 'labour', 'labor', 'fixing', 'amount', 'total', 'value']
+    },
+    'boq-map-install-rate': {
+        exact: ['install', 'install rate', 'installation', 'installation rate', 'labour', 'labour rate', 'labor rate', 'fixing', 'fixing rate'],
+        contains: ['install', 'labour', 'labor', 'fixing'],
+        exclude: ['amount', 'total', 'value']
+    },
+    'boq-map-remarks': {
+        exact: ['remarks', 'remark', 'notes', 'note', 'comments', 'comment'],
+        contains: ['remark', 'note', 'comment'],
+        exclude: []
+    }
+};
+
+function scoreImportHeader(header, rule) {
+    let h = normHeader(header);
+    if (!h) return 0;
+    let words = ' ' + h + ' ';
+    if (rule.exact.includes(h)) return 3;
+    if (rule.exclude.some(x => words.includes(' ' + x + ' '))) return 0;
+    if (rule.contains.some(x => h.includes(x))) return 1;
+    return 0;
+}
+
+function guessImportColumns(headers) {
+    let pairs = [];
+    Object.keys(IMPORT_FIELDS).forEach(field => {
+        headers.forEach((header, idx) => {
+            let score = scoreImportHeader(header, IMPORT_FIELDS[field]);
+            if (score) pairs.push({ field, header, score, idx });
+        });
+    });
+    // Strongest matches win; ties go to the leftmost column
+    pairs.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    let result = {}, used = new Set();
+    pairs.forEach(p => {
+        if (result[p.field] || used.has(p.header)) return;
+        result[p.field] = p.header;
+        used.add(p.header);
+    });
+    return result;
+}
+
+// BOQ sheets often start with a title block. Pick the header row as the one (in
+// the first 20) that looks most like headers, then read the rows below it.
+function readImportTable(grid) {
+    if (!grid || !grid.length) return null;
+    let best = 0, bestScore = -1;
+    grid.slice(0, 20).forEach((row, i) => {
+        let cells = row.map(c => String(c).trim()).filter(Boolean);
+        if (cells.length < 2) return;
+        let fields = new Set(Object.keys(guessImportColumns(cells)));
+        let score = fields.size * 10 + cells.length;
+        if (fields.size >= 2 && score > bestScore) { best = i; bestScore = score; }
+    });
+
+    let width = Math.max(...grid.map(r => r.length));
+    let seen = {};
+    let headers = Array.from({ length: width }, (_, c) => {
+        let h = String(grid[best][c] == null ? '' : grid[best][c]).trim().replace(/\s+/g, ' ') || `Column ${c + 1}`;
+        if (seen[h]) h = `${h} (${++seen[h]})`; else seen[h] = 1;
+        return h;
+    });
+    let rows = grid.slice(best + 1)
+        .filter(r => r.some(c => String(c).trim() !== ''))
+        .map(r => Object.fromEntries(headers.map((h, c) => [h, r[c] == null ? '' : r[c]])));
+    return { headers, rows };
+}
+
 async function confirmImport() {
-    console.trace('confirmImport called');
     if (window._importRunning) return;
     window._importRunning = true;
     try {
@@ -1620,7 +1753,7 @@ async function confirmImport() {
             }
             currentRow++;
 
-            let subItems = item.productId ? await getSubItems(item.productId, category) : [];
+            let subItems = await getSubItems(subItemKey(item), category);
             for (let [si, sub] of subItems.entries()) {
                 if (sub.text && sub.text.trim()) {
                     let sc1 = ws.getCell(currentRow, 1);

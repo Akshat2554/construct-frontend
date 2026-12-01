@@ -28,3 +28,28 @@ function authFetch(url, options = {}) {
         throw err;
     });
 }
+
+// Fetches a file the backend only serves to logged-in users and returns an
+// object URL for it. An <iframe>/<img>/new tab can't send the login token by
+// itself, so protected files have to come through here. Runs quietly (no
+// page-wide loading overlay) because it's used for background loads.
+// Throws an Error with .status on failure.
+async function fetchFileObjectUrl(url, type) {
+    let token = sessionStorage.getItem('construct-token');
+    let res;
+    try {
+        res = await fetch(url, { headers: token ? { 'Authorization': 'Bearer ' + token } : {} });
+    } catch (e) {
+        let err = new Error('Network error'); err.status = 0; throw err;
+    }
+    if (res.status === 401) {
+        sessionStorage.clear();
+        window.location.replace('login.html');
+    }
+    if (!res.ok) {
+        let err = new Error('HTTP ' + res.status); err.status = res.status; throw err;
+    }
+    let blob = await res.blob();
+    if (type && blob.type !== type) blob = new Blob([blob], { type });
+    return URL.createObjectURL(blob);
+}

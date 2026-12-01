@@ -103,22 +103,28 @@ async function updateCartCount() {
 // projectIdOverride lets pages that aren't scoped to one "current" project
 // (the Dashboard, the cross-project Approvals page) log against the right
 // project instead of whatever happens to be in localStorage.
-function logActivity(action, details, projectIdOverride) {
+// Writes one activity-log entry. Callers can ignore the result (fire and forget)
+// or await it: it resolves true once saved, retrying once on a network/server error.
+async function logActivity(action, details, projectIdOverride) {
     let projectId = projectIdOverride || getProjectId();
-    if (!projectId) return;
+    if (!projectId) return false;
     let username = sessionStorage.getItem('construct-user') || 'unknown';
-
-    fetch(`${API}/api/activity`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-            projectId: parseInt(projectId),
-            username,
-            action,
-            details: details || '',
-            timestamp: new Date().toISOString()
-        })
-    }); // fire and forget
+    let body = JSON.stringify({
+        projectId: parseInt(projectId),
+        username,
+        action,
+        details: details || '',
+        timestamp: new Date().toISOString()
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            let res = await fetch(`${API}/api/activity`, { method: 'POST', headers: authHeaders(), body });
+            if (res.ok) return true;
+            if (res.status === 401 || res.status === 403) return false;
+        } catch (e) { /* network error: retry once */ }
+        if (attempt === 0) await new Promise(r => setTimeout(r, 800));
+    }
+    return false;
 }
 
 // ===== Cart Operations =====
@@ -291,54 +297,41 @@ async function addToRoomShortlist(productId, name, price, unit, roomId) {
 }
 
 // ===== Sub Items =====
-async function getSubItems(productId, category) {
+// Sub-item notes are stored against a "product id". Catalog rows use their real
+// product id (one BOQ row per product per project). Imported/custom rows have no
+// product, so they use minus their own row id; otherwise every such row would
+// share one set of notes.
+function subItemKey(item) {
+    return item.productId ? item.productId : -item.id;
+}
+
+async function getSubItems(key, category) {
     let projectId = getProjectId();
-    if (!projectId) return [];
-    let response = await fetch(`${API}/api/boq-subitems/${projectId}/${productId}?category=${encodeURIComponent(category)}`, {
-        headers: authHeaders()
-    });
-    if (!response.ok) return [];
-    return await response.json();
+    if (!projectId || !key) return [];
+    try {
+        let response = await authFetch(`${API}/api/boq-subitems/${projectId}/${key}?category=${encodeURIComponent(category)}`);
+        return response.ok ? await response.json() : [];
+    } catch (e) { return []; }
 }
 
-async function addSubItem(productId, encodedCategory) {
+async function addSubItem(key, encodedCategory) {
     let category = decodeURIComponent(encodedCategory);
-    let projectId = getProjectId();
-    let items = await getSubItems(productId, category);
-    await fetch(`${API}/api/boq-subitems`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-            projectId: parseInt(projectId),
-            productId: parseInt(productId),
-            category,
-            sortOrder: items.length,
-            text: ''
-        })
-    });
+    let items = await getSubItems(key, category);
+    await saveRequest(`${API}/api/boq-subitems`, 'POST', {
+        projectId: parseInt(getProjectId()),
+        productId: key,
+        category,
+        sortOrder: items.length,
+        text: ''
+    }, "Couldn't add the note");
 }
 
-async function updateSubItem(productId, encodedCategory, index, value) {
-    let category = decodeURIComponent(encodedCategory);
-    let items = await getSubItems(productId, category);
-    if (items[index]) {
-        await fetch(`${API}/api/boq-subitems/${items[index].id}`, {
-            method: 'PUT',
-            headers: authHeaders(),
-            body: JSON.stringify({ ...items[index], text: value })
-        });
-    }
+async function updateSubItem(sub, value) {
+    await saveRequest(`${API}/api/boq-subitems/${sub.id}`, 'PUT', { ...sub, text: value }, "Couldn't save the note");
 }
 
-async function removeSubItem(productId, encodedCategory, index) {
-    let category = decodeURIComponent(encodedCategory);
-    let items = await getSubItems(productId, category);
-    if (items[index]) {
-        await fetch(`${API}/api/boq-subitems/${items[index].id}`, {
-            method: 'DELETE',
-            headers: authHeaders()
-        });
-    }
+async function removeSubItem(subId) {
+    await saveRequest(`${API}/api/boq-subitems/${subId}`, 'DELETE', undefined, "Couldn't remove the note");
 }
 
 // ===== Version History (kept for compatibility) =====

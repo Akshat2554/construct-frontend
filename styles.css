@@ -1187,7 +1187,10 @@ td > .ghost-input:only-child { font-size: var(--fs-13); }
 
 /* ===== Project: floor plan + room detail ===== */
 .totals-bar { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 4px 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
-.total-field { display: flex; align-items: center; gap: 8px; }
+.total-field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.total-hint { font-size: var(--fs-12); color: var(--text-muted); }
+.total-hint:empty { display: none; }
+.total-hint .link-btn { font-size: inherit; }
 .floor-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .layout-split { display: flex; gap: 16px; height: calc(100vh - 260px); min-height: 420px; }
 .layout-drawing { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); position: relative; overflow: hidden; background: var(--surface); }

@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Products — Construct</title>
-    <link rel="stylesheet" href="styles.css?v=3">
+    <link rel="stylesheet" href="styles.css?v=4">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="auth.js?v=3"></script>
     <script src="toast.js?v=3"></script>
     <script src="ui.js?v=3"></script>
-    <script src="api.js?v=3"></script>
-    <script src="cart.js?v=3"></script>
+    <script src="api.js?v=4"></script>
+    <script src="cart.js?v=4"></script>
 
 </head>
 <body>
@@ -255,30 +255,31 @@ if (addingToRoom) {
                 let pdfRow = document.createElement('div');
                 pdfRow.style.cssText = 'grid-column:1/-1;display:flex;gap:16px;overflow-x:auto;padding-bottom:8px';
 
+                resetCatalogPreviews();
                 catalogs.forEach(function(catalog) {
+                    let missing = catalog.available === false;
                     let card = document.createElement('div');
-                    card.className = 'card'; card.style.cssText = 'min-width:200px;overflow:hidden;flex-shrink:0';
+                    card.className = 'card'; card.style.cssText = 'min-width:200px;max-width:240px;overflow:hidden;flex-shrink:0';
                     card.innerHTML = `
     <div style="position:relative">
-        <iframe 
-            src="https://construct-backend-production.up.railway.app/api/files/${catalog.filename}#toolbar=0&navpanes=0" 
-            width="100%" 
-            height="160px" 
-            style="border:none;pointer-events:none;display:block">
-        </iframe>
-        <button class="dots-btn" onclick="deleteCatalog(${catalog.id})" 
+        <div class="catalog-preview" data-catalog-id="${catalog.id}"
+            style="height:160px;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text-muted);font-size:12px;text-align:center;padding:0 12px">
+            ${missing ? 'File missing — this catalog needs to be uploaded again' : 'Loading preview…'}
+        </div>
+        <button class="dots-btn" onclick="deleteCatalog(${catalog.id})"
             style="position:absolute;top:6px;right:6px;background:white;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,0.2);font-size:16px"
             title="Delete catalog" aria-label="Delete catalog"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     </div>
     <div style="padding:10px 12px">
-        <div style="font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px">${escapeHtml(catalog.displayName)}</div>
-        <button class="catalog-btn" onclick="window.open('https://construct-backend-production.up.railway.app/api/files/${catalog.filename}', '_blank')">Open PDF</button>
+        <div style="font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;overflow-wrap:anywhere">${escapeHtml(catalog.displayName || catalog.filename || 'Catalog')}</div>
+        <button class="catalog-btn" onclick="openCatalog(${catalog.id})" ${missing ? 'disabled' : ''}>Open PDF</button>
     </div>
 `;
                     pdfRow.appendChild(card);
                 });
 
                 grid.appendChild(pdfRow);
+                observeCatalogPreviews(pdfRow);
             }
 
             if (products.length > 0) {
@@ -373,8 +374,92 @@ card.addEventListener('click', function(e) {
 
         async function deleteCatalog(id) {
     if (await uiConfirm('Delete this catalog? This cannot be undone.')) {
-        await authFetch('https://construct-backend-production.up.railway.app/api/catalogs/' + id, { method: 'DELETE' });
+        let res = await authFetch('https://construct-backend-production.up.railway.app/api/catalogs/' + id, { method: 'DELETE' });
+        if (res.ok) showToast('Catalog deleted', 'success');
+        else if (res.status !== 403) showToast("Couldn't delete the catalog. Please try again.", 'error');
         loadSupplierCatalog();
+    }
+}
+
+// ===== Catalog PDFs =====
+// The backend only serves catalog PDFs to logged-in users, so each one is
+// fetched with the token and shown from a local blob URL. Previews load when
+// the card scrolls into view; blob URLs are reused for "Open PDF".
+const CATALOG_API = 'https://construct-backend-production.up.railway.app/api/catalogs/';
+let _catalogUrls = {};      // catalog id -> Promise<blob URL>
+let _catalogOpened = new Set(); // blob URLs handed to another tab - never revoke those
+let _catalogObserver = null;
+
+function catalogObjectUrl(id) {
+    if (!_catalogUrls[id]) {
+        _catalogUrls[id] = fetchFileObjectUrl(CATALOG_API + id + '/file', 'application/pdf')
+            .catch(err => { delete _catalogUrls[id]; throw err; }); // allow a retry later
+    }
+    return _catalogUrls[id];
+}
+
+function resetCatalogPreviews() {
+    if (_catalogObserver) { _catalogObserver.disconnect(); _catalogObserver = null; }
+    Object.values(_catalogUrls).forEach(p => p.then(url => {
+        if (!_catalogOpened.has(url)) URL.revokeObjectURL(url);
+    }).catch(() => {}));
+    _catalogUrls = {};
+}
+
+function catalogErrorText(err) {
+    if (err && err.status === 404) return 'File missing — this catalog needs to be uploaded again';
+    if (err && err.status === 0) return "Couldn't load — check your connection";
+    return "Couldn't load the preview";
+}
+
+async function loadCatalogPreview(box) {
+    let id = box.dataset.catalogId;
+    try {
+        let url = await catalogObjectUrl(id);
+        if (!box.isConnected) return; // the list was re-rendered meanwhile
+        box.innerHTML = '';
+        box.style.padding = '0';
+        let frame = document.createElement('iframe');
+        frame.src = url + '#toolbar=0&navpanes=0';
+        frame.title = 'Catalog preview';
+        frame.style.cssText = 'width:100%;height:160px;border:none;pointer-events:none;display:block';
+        box.appendChild(frame);
+    } catch (err) {
+        if (box.isConnected) box.textContent = catalogErrorText(err);
+    }
+}
+
+function observeCatalogPreviews(container) {
+    let boxes = Array.from(container.querySelectorAll('.catalog-preview'))
+        .filter(b => b.textContent.trim().startsWith('Loading'));
+    if (!('IntersectionObserver' in window)) { boxes.forEach(loadCatalogPreview); return; }
+    _catalogObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+            _catalogObserver.unobserve(entry.target);
+            loadCatalogPreview(entry.target);
+        });
+    }, { rootMargin: '200px' });
+    boxes.forEach(b => _catalogObserver.observe(b));
+}
+
+async function openCatalog(id) {
+    // Open the tab right away, while we still have the click - browsers block
+    // pop-ups opened after an await.
+    let win = window.open('', '_blank');
+    if (win) {
+        try { win.document.title = 'Loading catalog…'; win.document.body.textContent = 'Loading catalog…'; } catch (e) {}
+    }
+    try {
+        let url = await catalogObjectUrl(id);
+        _catalogOpened.add(url);
+        if (win && !win.closed) win.location.href = url;
+        else if (!window.open(url, '_blank')) showToast('Allow pop-ups for this site to open catalogs', 'error');
+    } catch (err) {
+        if (win && !win.closed) win.close();
+        showToast(err && err.status === 404
+            ? "This catalog's file is missing — it needs to be uploaded again."
+            : "Couldn't open the catalog. Please try again.", 'error');
     }
 }
 
@@ -578,16 +663,47 @@ row.addEventListener('click', function(e) {
                 showToast('Please fill in all fields', 'error');
                 return;
             }
+            if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+                showToast('Catalogs must be PDF files', 'error');
+                return;
+            }
+            if (file.size > 50 * 1024 * 1024) {
+                showToast('That PDF is over 50 MB. Please compress it and try again.', 'error');
+                return;
+            }
+
+            let btn = this;
+            if (btn.disabled) return; // already uploading
+            let label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Uploading…';
 
             let formData = new FormData();
             formData.append('file', file);
             formData.append('displayName', displayName);
 
-            await authFetch('https://construct-backend-production.up.railway.app/api/catalogs/upload/' + supplierId, {
-                method: 'POST',
-                body: formData
-            });
+            let res = null;
+            try {
+                res = await authFetch('https://construct-backend-production.up.railway.app/api/catalogs/upload/' + supplierId, {
+                    method: 'POST',
+                    body: formData
+                });
+            } catch (e) {
+                // authFetch already showed a connection error
+            } finally {
+                btn.disabled = false;
+                btn.textContent = label;
+            }
+            if (!res) return;
+            if (!res.ok) {
+                // Keep the modal open so they can fix it and retry. 403 is toasted by authFetch.
+                if (res.status === 400) showToast("That file isn't a valid PDF", 'error');
+                else if (res.status === 413) showToast('That PDF is over 50 MB. Please compress it and try again.', 'error');
+                else if (res.status !== 403) showToast("Couldn't upload the catalog. Please try again.", 'error');
+                return;
+            }
 
+            showToast('Catalog uploaded', 'success');
             pdfModal.classList.remove('open');
             document.getElementById('pdf-display-name').value = '';
             document.getElementById('pdf-file').value = '';
@@ -754,7 +870,7 @@ function buildCartControl(productId, qty) {
                 <div style="display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;overflow:hidden">
                     <button class="hover-bg" onclick="handleDecrease(${productId})"
                         style="width:22px;height:22px;border:none;background:transparent;color:var(--text-secondary);font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">−</button>
-                    <input type="number" step="any" value="${qty}" min="1"
+                    <input type="number" step="any" value="${qty}" min="0" inputmode="decimal"
                         style="width:32px;height:22px;border:none;text-align:center;font-family:inherit;font-size:12px;font-weight:600;color:var(--text-primary);background:transparent;outline:none;-moz-appearance:textfield;appearance:textfield"
                         onchange="handleQtyInput(${productId}, this.value)"
                         onclick="event.stopPropagation()">
@@ -812,8 +928,8 @@ async function handleDecrease(productId) {
 }
 
 async function handleQtyInput(productId, value) {
-    let qty = parseInt(value);
-    if (isNaN(qty) || qty < 1) return;
+    let qty = parseAmount(value);
+    if (!(qty > 0)) return;
     if (!_cartCache) _cartCache = await getCart();
     let item = _cartCache.find(i => i.productId === productId);
     if (item) {
@@ -840,19 +956,28 @@ async function uploadProductImage(file) {
     let formData = new FormData();
     formData.append('file', file);
     
-    let response = await authFetch('https://construct-backend-production.up.railway.app/api/files/upload', {
-        method: 'POST',
-        body: formData
-    });
-    let filename = await response.text();
-    let imageUrl = 'https://construct-backend-production.up.railway.app/api/files/' + filename;
-    
+    let response;
+    try {
+        response = await authFetch('https://construct-backend-production.up.railway.app/api/files/upload', {
+            method: 'POST',
+            body: formData
+        });
+    } catch (e) { zone.style.borderColor = ''; return; }
+    if (!response.ok) {
+        zone.style.borderColor = '';
+        if (response.status !== 403) showToast("Couldn't upload the image. Please try again.", 'error');
+        return;
+    }
+    // The upload returns the image's public Cloudinary URL - use it as-is.
+    // (Wrapping it in /api/files/ made it unloadable: that route needs a login.)
+    let imageUrl = (await response.text()).trim();
+
     // Store for saving
     window._pendingImageUrl = imageUrl;
     
     // Show preview
     document.getElementById('image-preview').innerHTML = `
-        <img src="${imageUrl}" style="max-height:120px;max-width:100%;border-radius:6px;object-fit:contain">
+        <img src="${escapeHtml(imageUrl)}" style="max-height:120px;max-width:100%;border-radius:6px;object-fit:contain">
         <div style="font-size:12px;color:var(--success);margin-top:6px">✓ Image uploaded</div>
     `;
     zone.style.borderColor = 'var(--success)';

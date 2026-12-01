@@ -4,12 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Project — Construct</title>
-        <link rel="stylesheet" href="styles.css?v=3">
+        <link rel="stylesheet" href="styles.css?v=4">
         <script src="auth.js?v=3"></script>
         <script src="toast.js?v=3"></script>
         <script src="ui.js?v=3"></script>
-        <script src="api.js?v=3"></script>
-        <script src="cart.js?v=3"></script>
+        <script src="api.js?v=4"></script>
+        <script src="cart.js?v=4"></script>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
     </head>
 <body>
@@ -332,8 +332,11 @@ async function loadLayout() {
                         <div style="font-size:13px">Upload a drawing for Floor ${currentFloor}</div>
                     </div>
                 ` : drawings[0].fileName && drawings[0].fileName.toLowerCase().endsWith('.pdf') ? `
-                    <iframe src="https://construct-backend-production.up.railway.app/api/files/${drawings[0].fileName}" 
-                        style="width:100%;height:100%;border:none;display:block"></iframe>
+                    <div style="position:relative;width:100%;height:100%">
+                        <iframe id="drawing-pdf" title="Drawing"
+                            style="width:100%;height:100%;border:none;display:block"></iframe>
+                        <div id="drawing-pdf-status" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:13px;text-align:center;padding:0 16px;pointer-events:none">Loading drawing…</div>
+                    </div>
                 ` : `
     <div style="position:relative;width:100%;height:100%">
         <img id="drawing-img" style="width:100%;height:100%;object-fit:contain;display:block;cursor:crosshair">
@@ -352,46 +355,36 @@ async function loadLayout() {
 
     renderRoomList(rooms);
 
-    // Calculate totals from all rooms on this floor
-    let totalPaintArea = allRooms.reduce((s, r) => {
-    if (!r.length || !r.breadth || !r.height) return s;
-    return s + (2 * (r.length + r.breadth) * r.height / 92903);
-}, 0);
+    // Project-wide totals, worked out from every room on every floor (same formulas
+    // as the room view: walls default to 3000 mm high). A number typed here is saved
+    // as an override; when it no longer matches the rooms, a hint offers the rooms' figure.
+    let roomTotals = {
+        totalPaintArea: allRooms.reduce((s, r) => (r.length && r.breadth) ? s + 2 * (r.length + r.breadth) * (r.height || 3000) / 92903 : s, 0),
+        totalFloorArea: allRooms.reduce((s, r) => (r.length && r.breadth) ? s + r.length * r.breadth / 92903 : s, 0)
+    };
+    roomTotals.totalCeilingArea = roomTotals.totalFloorArea;
+    _projectTotals = { project, roomTotals };
 
-let totalFloorArea = allRooms.reduce((s, r) => {
-    if (!r.length || !r.breadth) return s;
-    return s + (r.length * r.breadth / 92903);
-}, 0);
-
-let totalCeilingArea = totalFloorArea;
-
-// Add totals bar to layout header
-let totalsBar = document.createElement('div');
-totalsBar.className = 'totals-bar';
-totalsBar.innerHTML = `
+    let totalsBar = document.createElement('div');
+    totalsBar.className = 'totals-bar';
+    totalsBar.innerHTML = [
+        ['totalPaintArea', 'Paint Area', 'total-paint-area', 'Total paint area in square feet'],
+        ['totalFloorArea', 'Floor Area', 'total-floor-area', 'Total floor area in square feet'],
+        ['totalCeilingArea', 'Ceiling Area', 'total-ceiling-area', 'Total ceiling area in square feet']
+    ].map(([field, label, id, aria]) => `
     <div class="total-field">
-        <span class="dim-label">Paint Area</span>
-        <input type="number" step="any" id="total-paint-area" value="${project.totalPaintArea || totalPaintArea.toFixed(0)}"
-            class="dim-input" inputmode="decimal" aria-label="Total paint area in square feet"
-            onchange="saveProjectTotal('totalPaintArea', this.value)">
+        <span class="dim-label">${label}</span>
+        <input type="number" step="any" id="${id}" value="${projectTotalValue(field)}"
+            class="dim-input" inputmode="decimal" aria-label="${aria}"
+            onchange="saveProjectTotal('${field}', this.value)">
         <span class="dim-unit">sqft</span>
-    </div>
-    <div class="total-field">
-        <span class="dim-label">Floor Area</span>
-        <input type="number" step="any" id="total-floor-area" value="${project.totalFloorArea || totalFloorArea.toFixed(0)}"
-            class="dim-input" inputmode="decimal" aria-label="Total floor area in square feet"
-            onchange="saveProjectTotal('totalFloorArea', this.value)">
-        <span class="dim-unit">sqft</span>
-    </div>
-    <div class="total-field">
-        <span class="dim-label">Ceiling Area</span>
-        <input type="number" step="any" id="total-ceiling-area" value="${project.totalCeilingArea || totalCeilingArea.toFixed(0)}"
-            class="dim-input" inputmode="decimal" aria-label="Total ceiling area in square feet"
-            onchange="saveProjectTotal('totalCeilingArea', this.value)">
-        <span class="dim-unit">sqft</span>
-    </div>
-`;
+        <span class="total-hint" id="${id}-hint">${projectTotalHint(field)}</span>
+    </div>`).join('');
 layout.insertBefore(totalsBar, layout.firstChild);
+
+    if (drawings.length > 0 && drawings[0].fileName && drawings[0].fileName.toLowerCase().endsWith('.pdf')) {
+        loadDrawingPdf(drawings[0].fileName);
+    }
 
     if (drawings.length > 0 && drawings[0].fileName && !drawings[0].fileName.toLowerCase().endsWith('.pdf')) {
     requestAnimationFrame(function() {
@@ -448,6 +441,31 @@ authFetch(proxyUrl)
         }
     })
     .catch(e => console.log('authFetch error:', e));
+    }
+}
+
+// PDF drawings come through the backend proxy with the login token (an iframe
+// can't send it), then show from a local blob URL.
+let _drawingPdfUrl = null;
+async function loadDrawingPdf(fileUrl) {
+    let status = document.getElementById('drawing-pdf-status');
+    try {
+        let url = await fetchFileObjectUrl(
+            'https://construct-backend-production.up.railway.app/api/files/proxy?url=' + encodeURIComponent(fileUrl),
+            'application/pdf');
+        let frame = document.getElementById('drawing-pdf');
+        if (!frame) { URL.revokeObjectURL(url); return; } // page re-rendered meanwhile
+        if (_drawingPdfUrl) URL.revokeObjectURL(_drawingPdfUrl);
+        _drawingPdfUrl = url;
+        frame.src = url;
+        let current = document.getElementById('drawing-pdf-status');
+        if (current) current.remove();
+    } catch (err) {
+        if (status && status.isConnected) {
+            status.textContent = err && err.status === 400
+                ? "This drawing's file is no longer available - please upload it again"
+                : "Couldn't load the drawing. Refresh to try again.";
+        }
     }
 }
 
@@ -522,15 +540,41 @@ async function deleteDrawing(id) {
     }
 }
 
+let _projectTotals = null;
+
+function projectTotalOverride(field) {
+    let v = _projectTotals && _projectTotals.project[field];
+    return (v !== null && v !== undefined && v > 0) ? v : null;
+}
+
+function projectTotalValue(field) {
+    let override = projectTotalOverride(field);
+    return override !== null ? override : Math.round(_projectTotals.roomTotals[field]);
+}
+
+// Shown only when a saved number differs from what the rooms add up to
+function projectTotalHint(field) {
+    let override = projectTotalOverride(field);
+    let fromRooms = Math.round(_projectTotals.roomTotals[field]);
+    if (override === null || Math.abs(override - fromRooms) < 1) return '';
+    return `Rooms add up to ${fromRooms.toLocaleString('en-IN')} <button type="button" class="link-btn" onclick="saveProjectTotal('${field}', '')">Use that</button>`;
+}
+
 async function saveProjectTotal(field, value) {
     let res = await authFetch(`${API}/api/projects/${projectId}`);
+    if (!res.ok) { showToast("Couldn't load the project. Reload and try again.", 'error'); return; }
     let project = await res.json();
-    project[field] = parseFloat(value) || 0;
-    await authFetch(`${API}/api/projects/${projectId}`, {
-        method: 'PUT',
-        headers: authHeaders(),
-        body: JSON.stringify(project)
-    });
+    let num = parseAmount(value);
+    // Blank (or 0) clears the override, so the total follows the rooms again
+    project[field] = num > 0 ? num : null;
+    let ok = await saveRequest(`${API}/api/projects/${projectId}`, 'PUT', project, "Couldn't save that total");
+    if (!ok || !_projectTotals) return;
+    _projectTotals.project[field] = project[field];
+    let id = { totalPaintArea: 'total-paint-area', totalFloorArea: 'total-floor-area', totalCeilingArea: 'total-ceiling-area' }[field];
+    let input = document.getElementById(id);
+    if (input) input.value = projectTotalValue(field);
+    let hint = document.getElementById(id + '-hint');
+    if (hint) hint.innerHTML = projectTotalHint(field);
 }
 
 async function deleteFloor(floorNum) {
@@ -602,7 +646,7 @@ let wallArea = room.wallArea || 0;
                 </div>
                 <span style="font-size:12px;color:var(--accent);background:var(--accent-glow);padding:2px 8px;border-radius:4px;font-weight:500">${escapeHtml(room.roomType || '—')}</span>
             </div>
-            ${room.length ? `<div style="font-size:12px;color:var(--text-muted)">${room.length} × ${room.breadth} × ${room.height} mm</div>` : ''}
+            ${(room.length || room.breadth || room.height) ? `<div style="font-size:12px;color:var(--text-muted)">${[room.length, room.breadth, room.height].map(v => v || '–').join(' × ')} mm</div>` : ''}
             ${area ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${area} sqft floor</div>` : ''}
         `;
         card.addEventListener('mouseover', function() { this.style.borderColor = 'var(--accent)'; });
@@ -1568,40 +1612,35 @@ document.getElementById('calc-apply-btn').addEventListener('click', function() {
 
 async function updateRoomDimension(roomId, field, value) {
     let response = await authFetch(`${API}/api/rooms/single/${roomId}`);
+    if (!response.ok) { showToast("Couldn't load this room. Reload and try again.", 'error'); return; }
     let room = await response.json();
-    room[field] = parseFloat(value);
-    
+    let num = parseFloat(value);
+    room[field] = isNaN(num) || num <= 0 ? null : num;
+
+    // Areas follow the dimensions: if one is cleared, the areas clear too
+    // instead of keeping the last value.
+    let newArea = null, newWallArea = null;
     if (room.length && room.breadth) {
-        let newArea = parseFloat(((room.length * room.breadth) / 92903).toFixed(1));
-        let newWallArea = parseFloat((2 * (room.length + room.breadth) * (room.height || 3000) / 92903).toFixed(1));
-        room.area = newArea;
-        room.wallArea = newWallArea;
-        
-        // Update hidden inputs
-        let areaInput = document.getElementById('area-input');
-        if (areaInput) areaInput.value = newArea;
-        let wallInput = document.getElementById('wall-area-value');
-        if (wallInput) wallInput.value = newWallArea;
-        
-        // Update header display stats
-        document.getElementById('header-wall-area') && (document.getElementById('header-wall-area').textContent = newWallArea);
-document.getElementById('header-floor-area') && (document.getElementById('header-floor-area').textContent = newArea);
-document.getElementById('header-ceiling-area') && (document.getElementById('header-ceiling-area').textContent = newArea);
-renderCalculators();
-        
-        // Update calc values
-        _roomCalcValues.length = room.length || 0;
-        _roomCalcValues.breadth = room.breadth || 0;
-        
-        // Re-render calculators
-        renderCalculators();
+        newArea = parseFloat(((room.length * room.breadth) / 92903).toFixed(1));
+        newWallArea = parseFloat((2 * (room.length + room.breadth) * (room.height || 3000) / 92903).toFixed(1));
     }
-    
-    await authFetch(`${API}/api/rooms/${roomId}`, {
-        method: 'PUT',
-        headers: authHeaders(),
-        body: JSON.stringify(room)
-    });
+    room.area = newArea;
+    room.wallArea = newWallArea;
+
+    let areaInput = document.getElementById('area-input');
+    if (areaInput) areaInput.value = newArea || 0;
+    let wallInput = document.getElementById('wall-area-value');
+    if (wallInput) wallInput.value = newWallArea || 0;
+    let setText = (id, v) => { let el = document.getElementById(id); if (el) el.textContent = v || 0; };
+    setText('header-wall-area', newWallArea);
+    setText('header-floor-area', newArea);
+    setText('header-ceiling-area', newArea);
+
+    _roomCalcValues.length = room.length || 0;
+    _roomCalcValues.breadth = room.breadth || 0;
+    renderCalculators();
+
+    await saveRequest(`${API}/api/rooms/${roomId}`, 'PUT', room, "Couldn't save the room size");
 }
 
 async function saveRoomFinal(field, value) {
